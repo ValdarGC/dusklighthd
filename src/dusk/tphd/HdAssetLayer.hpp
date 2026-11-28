@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <string>
+#include <unordered_map>
 #include <string_view>
 #include <vector>
 
@@ -37,6 +39,15 @@ void register_mounted_hd_archive(s32 entryNum, void* arcBytes, size_t arcSize);
 // Path of the GC disc image (set when it is opened): the hybrid / text archives read the GC
 // files under the HD overlay from it.
 void set_gc_disc_path(const char* i_path);
+// GC textures (base level hash as aurora keys them, size, format) of the files of a GC disc
+// archive, by "dir/name" (lowercased), in TEX1 slot order.
+struct GcTextureKey {
+    u64 hash = 0;
+    u16 width = 0;
+    u16 height = 0;
+    u8 format = 0xFF;
+};
+std::unordered_map<std::string, std::vector<GcTextureKey>> gc_archive_texture_keys(const std::string& dvdPath);
 // The mods changed their texture replacements: the GC textures of hybrid archives they now replace
 // drop their HD texture (and get it back when no longer replaced).
 void recheck_gc_texture_overrides();
