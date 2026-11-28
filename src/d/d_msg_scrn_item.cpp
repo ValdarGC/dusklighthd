@@ -3,6 +3,7 @@
 //
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdAssetLayer.hpp"
 
 #include "d/d_msg_scrn_item.h"
 #include "d/d_msg_scrn_light.h"
@@ -13,6 +14,9 @@
 #include "d/d_meter2_info.h"
 #include "d/d_meter_HIO.h"
 #include "d/d_item.h"
+#if TARGET_PC
+#include "dusk/settings.h"
+#endif
 #include "d/d_item_data.h"
 #include "d/d_pane_class.h"
 #include "d/d_s_play.h"
@@ -55,6 +59,13 @@ dMsgScrnItem_c::dMsgScrnItem_c(u8 param_1, u8 param_2, JKRExpHeap* param_3) {
         mItemIndex = iVar6 - 0x835;
         bVar5 = true;
     }
+#if TARGET_PC
+    // TPHD 0x02a7e4dc: the 9999 wallet message 0xb1 shows item 0xDA (not 0xb1 - 0x65).
+    if (!bVar5 && dusk::tphd_active() && iVar6 == 0xB1) {
+        mItemIndex = dItemNo_WALLET_LV4_e;
+        bVar5 = true;
+    }
+#endif
     if (!bVar5) {
         mItemIndex = dMsgObject_getMessageID() - 0x65;
     }
@@ -153,8 +164,8 @@ dMsgScrnItem_c::dMsgScrnItem_c(u8 param_1, u8 param_2, JKRExpHeap* param_3) {
     } else {
         dVar18 = 1.0f;
     }
-    field_0x178 = field_0x0e0[0]->width * mpScreen->search(MULTI_CHAR('set_it_n'))->getWidth() / 48.0f;
-    field_0x17c = field_0x0e0[0]->height * mpScreen->search(MULTI_CHAR('set_it_n'))->getHeight() / 48.0f;
+    field_0x178 = DUSK_IF_ELSE(dusk::tphd::hd_timg_width(field_0x0e0[0]), field_0x0e0[0]->width) * mpScreen->search(MULTI_CHAR('set_it_n'))->getWidth() / 48.0f;
+    field_0x17c = DUSK_IF_ELSE(dusk::tphd::hd_timg_height(field_0x0e0[0]), field_0x0e0[0]->height) * mpScreen->search(MULTI_CHAR('set_it_n'))->getHeight() / 48.0f;
     field_0x170 = mpScreen->search(MULTI_CHAR('set_it_n'))->getWidth();
     field_0x174 = mpScreen->search(MULTI_CHAR('set_it_n'))->getHeight();
     for (int i = 0; i < 3; i++) {

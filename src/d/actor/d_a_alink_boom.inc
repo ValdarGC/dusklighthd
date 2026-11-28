@@ -383,11 +383,61 @@ int daAlink_c::procBoomerangSubject() {
         return 1;
     }
 
+#if TARGET_PC
+    if (dusk::tphd_active()) {
+        // RPX 0x020a7dd4: pressing the item button again while the thrown boomerang is still flying
+        // out (not returning, FLG0_1) sets its state flag 8 (Wii U +0x286c = mThrowBoomerangAcKeep,
+        // +0x3049 = field_0x2fd9[0], FUN_0203c56c = itemTrigger()).
+        daBoomerang_c* thrown = static_cast<daBoomerang_c*>(mThrowBoomerangAcKeep.getActor());
+        if (thrown != NULL && !thrown->getReturnFlg() && field_0x2fd9[0] == 0 && itemTrigger()) {
+            thrown->onStateFlg0(static_cast<daBoomerang_c::daBoomerang_FLG0>(0x8));
+        }
+    }
+#endif
+
     if (checkBoomerangReadyAnime()) {
         setDoStatus(BUTTON_STATUS_BACK);
     }
 
     setShapeAngleToAtnActor(0);
+
+#if TARGET_PC
+    if (dusk::tphd_active()) {
+        // (not tied to the 3rd person aim option: the Wii U proc always runs this)
+        // RPX 0x020a7dd4 (procBoomerangSubject): strafe animation and yaw split while aiming.
+        field_0x2fe4 = shape_angle.y;
+        if (!checkNextAction(0)) {
+            if (!checkZeroSpeedF()) {
+                offModeFlg(1);
+                setBlendAtnMoveAnime(-1.0f);
+                daBoomerang_c* boomerang = (daBoomerang_c*)mItemAcKeep.getActor();
+                if (boomerang != NULL) {
+                    boomerang->onLockDistanceCancel();
+                }
+            } else {
+                onModeFlg(1);
+                if (field_0x2f98 != 3) {
+                    field_0x2f98 = 3;
+                }
+                current.angle.y = shape_angle.y - 0x4000;
+                if (field_0x2f8c != 0) {
+                    setSingleAnimeBaseSpeed(ANM_ATN_WAIT_RIGHT, 0.0f,
+                                            mpHIO->mItem.mBoomerang.m.mStartInterpolation);
+                }
+            }
+            shape_angle.y += mBodyAngle.y;
+            if (setBodyAngleToCamera()) {
+                setBoomerangSight();
+            }
+            s16 aim_angle = shape_angle.y;
+            shape_angle.y = field_0x310c;
+            mBodyAngle.y = aim_angle - field_0x310c;
+        } else {
+            mSight.offDrawFlg();
+        }
+        return 1;
+    }
+#endif
 
     if (!checkNextAction(0)) {
         if (setBodyAngleToCamera()) {

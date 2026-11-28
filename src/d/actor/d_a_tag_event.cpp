@@ -5,6 +5,10 @@
 #include "d/d_com_inf_game.h"
 #include "d/d_debug_viewer.h"
 #include "d/d_s_play.h"
+#if TARGET_PC
+#include "dusk/logging.h"
+#include "dusk/tphd/LosTable.hpp"
+#endif
 
 static fopAc_ac_c* daTag_getBk(u32 param_0) {
     return fopAcM_searchFromName("Bk", 0xF, param_0);
@@ -111,6 +115,17 @@ int daTag_Event_c::create() {
     scale.x *= 100.0f;
     scale.y *= 100.0f;
     scale.z *= 100.0f;
+
+#if TARGET_PC
+    if (dusk::tphd::is_los_active()) {
+        const u16 inv = getInvalidEventFlag();
+        const u16 val = getValidEventFlag();
+        DuskLog.debug("LOS TagEv room={} ev={:#x} idx={} invalid={} ({}) valid={} ({})", room_no,
+                     getEventNo(), mEventIdx, inv,
+                     inv != 0x7FFF && inv != 0 ? dComIfGs_isEventBit(dSv_event_flag_c::saveBitLabels[inv]) : -1,
+                     val, val != 0xFFFF && val != 0 ? dComIfGs_isEventBit(dSv_event_flag_c::saveBitLabels[val]) : -1);
+    }
+#endif
 
     if (horseRodeo()) {
             /* Main Event - Epona rescued flag */

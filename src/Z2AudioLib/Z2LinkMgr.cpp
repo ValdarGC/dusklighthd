@@ -3,6 +3,12 @@
 
 #if PLATFORM_WII || PLATFORM_SHIELD
 #include "Z2AudioCS/Z2AudioCS.h"
+
+#endif
+
+#if TARGET_PC
+Z2SoundObjSimple Z2CreatureLink::mGhostKantera;
+u8 Z2CreatureLink::mGhostKanteraState = 0;
 #endif
 
 void Z2CreatureLink::setLinkGroupInfo(u8) {}

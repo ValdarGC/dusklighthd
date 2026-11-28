@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_kantera_icon_meter.h"
 #include "JSystem/J2DGraph/J2DGrafContext.h"
@@ -35,7 +36,7 @@ void dKantera_icon_c::initiate() {
     JKRArchive* arc = dComIfGp_getMain2DArchive();
 #if TARGET_PC
     // Wii U ctor 0x0299e30c loads the gauge from DAT_1014b534 (main2DR, HD textures).
-    if (dusk::tphd_active() && g_tphdMain2DRevoArchive != NULL &&
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) && g_tphdMain2DRevoArchive != NULL &&
         JKRGetNameResource("zelda_kantera_icon_mater.blo", g_tphdMain2DRevoArchive) != NULL)
     {
         arc = g_tphdMain2DRevoArchive;

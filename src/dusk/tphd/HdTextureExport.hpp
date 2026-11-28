@@ -3,9 +3,12 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
+#include <aurora/texture.hpp>
 #include <dolphin/types.h>
 
 namespace dusk::tphd {
@@ -24,7 +27,30 @@ std::string hd_texture_name(const GtxSurface& s);
 // Rescans <data folder>/texture_replacements/ for "tphd_" files. Textures already registered keep
 // their current replacement until their archive is loaded again.
 void reload_user_hd_textures();
-std::optional<std::filesystem::path> find_user_hd_texture(const GtxSurface& s);
+struct UserHdTexture {
+    std::filesystem::path path;
+    int32_t priority = 0;  // see texture_replacements::folder_priority
+};
+std::optional<UserHdTexture> find_user_hd_texture(const GtxSurface& s);
+
+// Parses "tphd_{w}x{h}_{hash:016x}.dds|.png" (rejecting "_mipN" sidecars) and returns the hash.
+std::optional<u64> parse_hd_texture_filename(std::string_view filename);
+
+// Virtual tphd_* texture replacements provided by active .dusk mod bundles (win over user packs).
+struct ModHdTexture {
+    std::string path;
+    aurora::texture::VirtualFileSource source;
+    std::shared_ptr<void> keepalive;
+    int32_t priority = 0;
+};
+void register_mod_hd_texture(const void* owner, u64 hash, ModHdTexture tex);
+void clear_mod_hd_textures(const void* owner);
+std::optional<ModHdTexture> find_mod_hd_texture(const GtxSurface& s);
+// The file of a mod bundle texture (extracted once to the cache folder) to register it from.
+std::optional<std::filesystem::path> mod_hd_texture_file(const ModHdTexture& tex);
+// Export folder name (the mod the textures are dumped for): texture_dumps/<name>.
+void set_hd_texture_export_name(std::string_view name);
+const std::string& hd_texture_export_name();
 
 struct HdTextureExportOptions {
     bool stages = true;

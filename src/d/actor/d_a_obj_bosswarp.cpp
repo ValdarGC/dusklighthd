@@ -19,7 +19,13 @@
 #include "mods/items.h"
 #endif
 #include "d/actor/d_a_alink.h"
+#include "d/d_amiibo.h"
+#include "dusk/tphd/Amiibo.hpp"
+#include <cstring>
+#include "d/d_camera.h"
 #include "dusk/tphd/LosTable.hpp"
+#include "dusk/logging.h"
+
 
 static DUSK_CONST char* l_arcName = "ef_Portal";
 
@@ -264,10 +270,23 @@ int daObjBossWarp_c::execute() {
 
             daMidna_c* midna = (daMidna_c*)daPy_py_c::getMidnaActor();
             if (field_0x595 && midna != NULL) {
-                midna->onTagWaitPos(&field_0x620);
+                midna->tphdOnTagWaitPos(&field_0x620);
+            }
+        } else if (mAction == ACT_WAIT_WARP) {
+            // 0x026d2998: switch off again (R14: the SwAreaS of the portal is on only while Link
+            // stands in it) -> hide the portal and let Midna go back to Link (0x0247c50c).
+            disappear(0);
+            mAction = ACT_WAIT;
+            daMidna_c* midna = (daMidna_c*)daPy_py_c::getMidnaActor();
+            if (field_0x595 && midna != NULL) {
+                midna->tphdReleaseTagWait();
             }
         }
     }
+    // TPHD 0x026d284c: in the Cave of Shadows only the branch above runs. The stage-type branch
+    // below (onSceneChangeArea when standing on the portal) would leave Link waiting for a scene
+    // change and the WARP_CHECK event would never start.
+    if (!dusk::tphd::is_los_active())
 #endif
 
     if (dStage_stagInfo_GetSTType(dComIfGp_getStage()->getStagInfo()) != 3) {
@@ -399,6 +418,13 @@ void daObjBossWarp_c::actionOrderWarpEvent() {
         setAction(ACT_WARP_EVENT);
         mStaffId = dComIfGp_evmng_getMyStaffId("WARPHOLE", NULL, 0);
         demoProc();
+#if TARGET_PC
+        // TPHD 0x026d3b4c: in the Cave of Shadows the camera body's +0x9b0 (height added to
+        // Link's attention position by the camera BG checks) is set to 85 for the warp-in.
+        if (dusk::tphd::is_los_active()) {
+            dCam_tphdSetAttentionOffsetY(dCam_getBody(), 85.0f);
+        }
+#endif
     } else {
         fopAcM_orderOtherEventId(this, mBossWarpInEventId, mBossWarpInMapToolId, 0xffff, 0, 1);
         eventInfo.onCondition(2);
@@ -531,7 +557,28 @@ int daObjBossWarp_c::demoProc() {
         case 3:  // SCENE_CHG
             #if TARGET_PC
             if (dusk::tphd::is_los_active()) {
-                // tphd sets some event flags here for bookkeeping, ignoring for now
+                // TPHD 0x026d317c case 3: mark the cleared section, keep the rupees picked up in
+                // the cave and open the record save (dMw+0x166 -> save menu mode 7).
+                if (dusk::tphd::LosState* los = dusk::tphd::los_state()) {
+                    if (los->section == 3) {
+                        dComIfGs_onEventBit(0x7004);
+                    } else if (los->section == 2) {
+                        dComIfGs_onEventBit(0x7002);
+                    } else if (los->section == 1) {
+                        dComIfGs_onEventBit(0x7001);
+                    }
+                    los->entryRupee = dComIfGs_getRupee();
+                }
+                // FUN_02aa7c68(&DAT_10146140): clear the chest bits of the cave memory, so the
+                // chests (e.g. the 200 rupees of R14) are closed again in the next run.
+                dSv_memBit_c& bit = g_dComIfG_gameInfo.info.getMemory().getBit();
+                bit.mTbox[0] = 0;
+                bit.mTbox[1] = 0;
+                dusk::tphd::los_section_save_reset();
+                // dMw + 0x166 = 1: the record save menu (mode 7) opens, it writes the file and warps.
+                dusk::tphd::los_request_record();
+                DuskLog.debug("LOS bosswarp SCENE_CHG: record requested");
+                mCounter = 0;
                 daAlink_getAlinkActorClass()->mLosStickValue = -1.0f;
                 break;
             }
@@ -668,9 +715,13 @@ int daObjBossWarp_c::demoProc() {
     case 3:  // SCENE_CHG
 #if TARGET_PC
         if (dusk::tphd::is_los_active()) {
+            // TPHD 0x026d3754: first frame hides Midna (cTg_SingleCut of her draw tag) and ends
+            // the event (dEvt_control_c::remove, 0x0291c0f4) so the record save menu can open.
             if (mCounter++ == 0) {
-                fopAcM_offDraw(this);
-                dComIfGp_event_remove();
+                if (fopAc_ac_c* midna = daPy_py_c::getMidnaActor()) {
+                    fopAcM_offDraw(midna);
+                }
+                dComIfGp_getEvent()->remove();
             }
         }
 #endif

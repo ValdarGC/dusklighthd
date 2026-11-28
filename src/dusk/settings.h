@@ -347,6 +347,7 @@ struct UserSettings {
 #if DUSK_TPHD
         ConfigVar<std::string> hdContentPath;
         ConfigVar<bool> tphdEnabled;
+        ConfigVar<std::string> amiiboPath;  // folder of amiibo .bin dumps + key_retail.bin
 #endif
         ConfigVar<std::string> graphicsBackend;
         ConfigVar<bool> skipPreLaunchUI;
@@ -376,6 +377,13 @@ std::filesystem::path tphd_content_path();
 bool tphd_active();
 // A valid Wii U content folder is configured (whether TPHD mode is switched on or not).
 bool tphd_content_available();
+// TPHD "LockOn" input action held (RPX FUN_0202d1a4: action table entry "LockOn", +8 bit 0).
+bool tphd_lockon_held();
+// TPHD 3rd person aim (RPX FUN_028d9eb8): the "Aim: 3rd Person" option (save config +0xa bit 4)
+// while LockOn is not held (holding it aims from Link's eyes and lets him strafe).
+inline bool tphd_aim_third_person() {
+    return tphd_active() && getSettings().game.aimThirdPerson.getValue() && !tphd_lockon_held();
+}
 
 void registerSettings();
 

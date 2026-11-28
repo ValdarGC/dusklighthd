@@ -4,6 +4,7 @@
 */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_meter_map.h"
 #include "JSystem/J2DGraph/J2DGrafContext.h"
@@ -475,7 +476,7 @@ void dMeterMap_c::_create(J2DScreen* unused) {
 #if TARGET_PC
     // Wii U dMeterMap_c::_create (RPX 0x02a51b5c): one fixed 290 x 280 px map texture
     // (dMap_c ctor 0x029a4528 called with 290, 280, 290, 280) whatever the display size type.
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
         dispSizeW = sizeX = 290;
         dispSizeH = sizeY = 280;
     }
@@ -699,7 +700,7 @@ void dMeterMap_c::draw() {
         const f32 scaledSizeX = sizeX * userHudScale;
         const f32 scaledSizeY = sizeY * userHudScale;
         const f32 mapBottomShift = sizeY - scaledSizeY;
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
             // Wii U dMeterMap_c::draw (RPX 0x02a52c00): ortho 808 x 448 starting at x = -100; the
             // 290 x 280 px texture is drawn 1:1 in pixels (w = 290 * 808 / 1920, h = 280 * 448 /
             // 1080), left edge at -87.375 + slide, bottom at 435.56. Converted here through the
@@ -851,7 +852,7 @@ void dMeterMap_c::ctrlShowMap() {
                 dMeter2Info_setMapStatus(1);
             }
         }
-        else if (dusk::tphd_active()) {
+        else if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
             // TPHD (Wii U Pro Controller HUD): d-pad UP opens the map screen (the map icon above
             // the d-pad), RIGHT shows / hides the mini-map ("Mini-Map"), LEFT does nothing.
             if (mDoCPd_c::getTrigUp(PAD_1)) {

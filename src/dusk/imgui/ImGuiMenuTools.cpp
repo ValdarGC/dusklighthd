@@ -131,6 +131,13 @@ namespace dusk {
             if (ImGui::MenuItem("Load Cave of Shadows")) {
                 dusk::tphd::set_los_next_stage();
             }
+            // los.bin: floor 1 is R19, floor 40 (the last one) R49.
+            if (ImGui::MenuItem("Cave of Shadows: first floor (R19)")) {
+                dusk::tphd::set_los_next_stage_room(19);
+            }
+            if (ImGui::MenuItem("Cave of Shadows: last floor (R49)")) {
+                dusk::tphd::set_los_next_stage_room(49);
+            }
 
             if (!dusk::IsGameLaunched) {
                 ImGui::EndDisabled();

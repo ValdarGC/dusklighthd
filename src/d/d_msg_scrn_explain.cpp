@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_msg_scrn_explain.h"
 #include "JSystem/J2DGraph/J2DScreen.h"
@@ -31,7 +32,7 @@ extern JKRArchive* g_tphdMsgComRevoArchive;
 // with the n_43 squeeze does the rest.
 static bool hdExplainRevo() {
     static int s_state = -1;
-    if (!dusk::tphd_active() || g_tphdMsgRes1RevoArchive == NULL || g_tphdMsgComRevoArchive == NULL) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::Message) || g_tphdMsgRes1RevoArchive == NULL || g_tphdMsgComRevoArchive == NULL) {
         return false;
     }
     if (s_state < 0) {

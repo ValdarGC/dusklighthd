@@ -63,13 +63,19 @@ public:
     virtual void setAlphaRatio(f32);
 
     void setRupeeColor(u8 color) { mRupeeColor = color; }
+#if TARGET_PC
+    // Panes 0..OUTFONT_PANE_NUM-1: the Wii U icons 70..77 live outside the object (per instance)
+    // so the class keeps the size and layout of the other builds (code mods use them).
+    J2DPicture*& paneRef(int i_no);
+    f32& blendRef(int i_no);
+#endif
 
     /* 0x004 */ COutFontSet_c* mpOfs[35];
-    /* 0x090 */ J2DPicture* mpPane[OUTFONT_PANE_NUM];
+    /* 0x090 */ J2DPicture* mpPane[70];
     /* 0x1A8 */ f32 mAlphaRatio;
     /* 0x1AC */ f32 field_0x1ac;
     /* 0x1B0 */ f32 field_0x1b0;
-    /* 0x1B4 */ DUSK_IF_ELSE(f32, s16) field_0x1b4[OUTFONT_PANE_NUM];
+    /* 0x1B4 */ DUSK_IF_ELSE(f32, s16) field_0x1b4[70];
     /* 0x240 */ bool field_0x240;
     /* 0x241 */ u8 mRupeeColor;
     /* 0x242 */ u8 field_0x242;

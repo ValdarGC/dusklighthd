@@ -3,6 +3,9 @@
  * 
 */
 
+#if TARGET_PC
+#include "dusk/tphd/Amiibo.hpp"
+#endif
 #include "d/dolzel_rel.h" // IWYU pragma: keep
 
 #include "d/actor/d_a_e_db.h"
@@ -675,7 +678,7 @@ static void e_db_attack(e_db_class* i_this) {
 
         if (daPy_getPlayerActorClass()->getDkCaught()) {
             if (i_this->timers[0] == 30) {
-                dComIfGp_setItemLifeCount(-1.0f, 0);
+                dComIfGp_setItemLifeCount(DUSK_IF_ELSE(dusk::tphd::amiibo::ganondorf_damage(-1.0f), -1.0f), 0);  // TPHD: 0x02905130
             }
 
             if ((i_this->counter & 15) == 0) {
@@ -1350,7 +1353,7 @@ static s8 e_db_escape(e_db_class* i_this) {
 
         if (!i_this->acch.ChkWallHit() && daPy_getPlayerActorClass()->getDkCaught2()) {
             if (i_this->timers[0] == 30) {
-                dComIfGp_setItemLifeCount(-1.0f, 0);
+                dComIfGp_setItemLifeCount(DUSK_IF_ELSE(dusk::tphd::amiibo::ganondorf_damage(-1.0f), -1.0f), 0);  // TPHD: 0x02905130
             }
 
             if ((i_this->counter & 15) == 0) {

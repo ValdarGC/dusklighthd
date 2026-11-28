@@ -1,4 +1,6 @@
+#include <cstdarg>
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -29,6 +31,9 @@
 #include "dusk/interp/user_interface.h"
 #include "dusk/interp/frame_interpolation.h"
 #include "dusk/tphd/HdSubscreen.hpp"
+#include "dusk/tphd/Amiibo.hpp"
+#include "d/d_amiibo.h"
+#include "dusk/tphd/LosTable.hpp"
 #include "dusk/menu_pointer.h"
 #include "dusk/mods/svc/save.hpp"
 #include "dusk/settings.h"
@@ -58,6 +63,574 @@ namespace {
 // Wii U: w_go_g00..04 (selected glow) fade 0 <-> 255 (FUN_02a967f8), the others stay dark.
 f32 s_tphdGlow[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 }  // namespace
+
+namespace {
+// J2DTextBox::setString(len, fmt, ...) only copies fmt (the varargs are ignored, as in JSystem),
+// so the TPHD panels format here.
+void tphdSetf(J2DTextBox* i_tb, s16 i_len, const char* i_fmt, ...) {
+    char buf[0x200];
+    va_list args;
+    va_start(args, i_fmt);
+    vsnprintf(buf, sizeof(buf), i_fmt, args);
+    va_end(args);
+    i_tb->setString(i_len, buf);
+}
+
+// TPHD Wolf Link hearts panel (Wii U class 0x0294a5d4 on zelda_file_select_info_amiibo.blo, set
+// 0x0294ab58, hearts 0x0294a718, levels 0x0294aa8c, drawn by 0x0294a108 inside amiibo_n).
+u64 tphdTag(const char* s) {
+    u64 v = 0;
+    for (int i = 0; s[i] != 0 && i < 8; i++) {
+        v = (v << 8) | (u8)s[i];
+    }
+    return v;
+}
+
+struct TphdAmiiboHearts {
+    J2DScreen* scr = NULL;
+    J2DPane* frame = NULL;  // amiibo_n of the save screen
+    J2DPane* nm02 = NULL;
+    J2DPane* datI1 = NULL;
+    J2DTextBox* levelV = NULL;
+    bool visible = false;
+
+    J2DTextBox* text(u64 tag) {
+        J2DTextBox* t = (J2DTextBox*)scr->search(tag);
+        if (t != NULL) {
+            t->setFont(mDoExt_getMesgFont());
+            t->setString(0x40, "");
+        }
+        return t;
+    }
+
+    void create(JKRArchive* arc, J2DPane* amiiboN) {
+        if (scr != NULL) {
+            return;
+        }
+        scr = JKR_NEW J2DScreen();
+        if (!scr->setPriority("zelda_file_select_info_amiibo.blo", 0x1100000, arc)) {
+            JKR_DELETE(scr);
+            scr = NULL;
+            return;
+        }
+        frame = amiiboN;
+        nm02 = scr->search(MULTI_CHAR('Nm_02'));
+        datI1 = scr->search(MULTI_CHAR('w_dat_i1'));
+        char buf[64];
+        if (J2DTextBox* t = text(MULTI_CHAR('level_l'))) {
+            dMeter2Info_getString(0x4EC, buf, NULL);  // "Levels completed:"
+            tphdSetf(t, 0x40, "%s", buf);
+        }
+        levelV = text(MULTI_CHAR('level_v'));
+        text(MULTI_CHAR('w_htdiff'));
+        text(MULTI_CHAR('t_newrec'));
+        text(MULTI_CHAR('w_htdif1'));
+        if (J2DTextBox* t = text(MULTI_CHAR('w_hm'))) {
+            dMeter2Info_getString(0x144, buf, NULL);
+            tphdSetf(t, 0x40, "%s", buf);
+        }
+        static const u64 hide[] = {MULTI_CHAR('t_w_02'), MULTI_CHAR('t_w_01'), MULTI_CHAR('w_hm'),
+                                   MULTI_CHAR('hear_01'), MULTI_CHAR('hear_02'), MULTI_CHAR('heab_02'),
+                                   MULTI_CHAR('t_w_04')};
+        for (u64 tag : hide) {
+            if (J2DPane* p = scr->search(tag)) {
+                p->hide();
+            }
+        }
+    }
+
+    // 0x0294a718: life in quarters, max life in fifths (as in the save), 20 heart slots.
+    void setHearts(int life, int maxLife) {
+        static const char* tex[4] = {"tt_heart_00.bti", "tt_heart_01.bti", "tt_heart_02.bti",
+                                     "tt_heart_03.bti"};
+        const int shown = life / 4 + (life % 4 > 0 ? 1 : 0);
+        const int rest = life % 4;
+        const int containers = maxLife / 5;
+        for (int i = 0; i < 20; i++) {
+            char tag[8];
+            snprintf(tag, sizeof(tag), "hear_%02d", 20 + i);
+            if (J2DPicture* p = (J2DPicture*)scr->search(tphdTag(tag))) {
+                if (i < shown) {
+                    p->show();
+                    p->changeTexture(tex[(rest != 0 && i == shown - 1) ? rest : 0], 0);
+                } else {
+                    p->hide();
+                }
+            }
+            snprintf(tag, sizeof(tag), "heab_%02d", 20 + i);
+            if (J2DPane* p = scr->search(tphdTag(tag))) {
+                if (i < containers) {
+                    p->show();
+                } else {
+                    p->hide();
+                }
+            }
+        }
+    }
+
+    // 0x0294aa8c: "Levels completed:" + the floor of the record (msg 0x357 "%d").
+    void setLevel(int level) {
+        if (J2DPane* p = scr->search(MULTI_CHAR('level_l'))) {
+            if (level < 1) {
+                p->hide();
+            } else {
+                p->show();
+            }
+        }
+        if (levelV != NULL) {
+            if (level < 1) {
+                levelV->setString(0x40, "");
+            } else {
+                char fmt[32];
+                dMeter2Info_getString(0x357, fmt, NULL);
+                tphdSetf(levelV, 0x40, fmt, level);
+            }
+        }
+    }
+
+    // 0x0294ab58 (mode 0): false when the amiibo has no hearts saved.
+    bool set(const u8* area) {
+        if (scr == NULL || area == NULL || (s8)area[0x12] < 1) {
+            return false;
+        }
+        setHearts((s8)area[0x12], (s8)area[0x13]);
+        setLevel((s8)area[0x11]);
+        return true;
+    }
+
+    // ---- record screen extras (Wii U 0x0294abfc / 0x0294b028 / 0x0294b3ec / 0x0294b450) ----
+    int life = 0;   // +0x44 (quarters)
+    int maxLife = 0; // +0x48 (fifths)
+
+    void setLifeMax(int i_life, int i_max) {
+        life = i_life;
+        maxLife = i_max;
+        setHearts(life, maxLife);
+    }
+
+    // 0x0294abfc: one heart per call from `life` to i_life (sound 0x17), containers follow.
+    // True once both are reached.
+    bool animTo(int i_life, int i_max, bool i_instant) {
+        if (scr == NULL) {
+            return true;
+        }
+        if (!i_instant) {
+            const int shown = (int)std::ceil(life * 0.25f);
+            bool changed = false;
+            if (shown == maxLife / 5) {
+                if (i_life < life) {
+                    int v = (life & 3) == 0 ? life - 4 : (life & ~3);
+                    life = v < i_life ? i_life : v;
+                    if ((int)std::ceil(life * 0.25f) != maxLife / 5) {
+                        maxLife = (int)std::ceil(life * 0.25f) * 5;
+                    }
+                    changed = true;
+                } else if (life < i_life) {
+                    int v = (life & ~3) + 4;
+                    life = v > i_life ? i_life : v;
+                    if ((int)std::ceil(life * 0.25f) != maxLife / 5) {
+                        maxLife = (int)std::ceil(life * 0.25f) * 5;
+                    }
+                    changed = true;
+                } else if (maxLife / 5 != i_max / 5) {
+                    maxLife = i_max;
+                    changed = true;
+                }
+            } else {
+                maxLife = shown * 5;
+                changed = true;
+            }
+            if (changed) {
+                setHearts(life, maxLife);
+                mDoAud_seStart(Z2SE_HEART_PIECE_GET, NULL, 0, 0);
+            }
+        } else {
+            life = i_life;
+            maxLife = i_max;
+            setHearts(life, maxLife);
+        }
+        return life == i_life && maxLife / 5 == i_max / 5;
+    }
+
+    // 0x0294b028: "+ heart x N" (or "-") next to the hearts, with the quarter heart.
+    void setDiff(int diff) {
+        J2DTextBox* sign = (J2DTextBox*)scr->search(MULTI_CHAR('w_htdif1'));
+        J2DTextBox* num = (J2DTextBox*)scr->search(MULTI_CHAR('w_htdiff'));
+        if (sign == NULL || num == NULL) {
+            return;
+        }
+        sign->setString(0x40, diff < 0 ? "-" : "+");
+        if (J2DPane* p = scr->search(MULTI_CHAR('hear_01'))) {
+            p->show();
+        }
+        char fmt[32];
+        dMeter2Info_getString(0x356, fmt, NULL);  // "x%d"
+        const int whole = std::abs(diff / 4);
+        tphdSetf(num, 0x40, fmt, whole);
+        J2DPicture* part = (J2DPicture*)scr->search(MULTI_CHAR('hear_02'));
+        J2DPane* partBack = scr->search(MULTI_CHAR('heab_02'));
+        static f32 s_partX = 0.0f;
+        static bool s_partXSet = false;
+        if (part != NULL && !s_partXSet) {
+            s_partX = part->getTranslateX();
+            s_partXSet = true;
+        }
+        const int rest = std::abs(diff % 4);
+        if (part != NULL && partBack != NULL) {
+            if (rest == 0) {
+                part->hide();
+                partBack->hide();
+            } else {
+                static const char* tex[4] = {"tt_heart_00.bti", "tt_heart_01.bti", "tt_heart_02.bti",
+                                             "tt_heart_03.bti"};
+                char tmp[64];
+                std::snprintf(tmp, sizeof(tmp), fmt, whole);  // getStringPtr() is a span here
+                tphdSetf(num, 0x40, "%s +", tmp);
+                part->changeTexture(tex[rest], 0);
+                const f32 x = s_partX + (whole < 10 ? -12.0f : 0.0f);
+                part->translate(x, part->getTranslateY());
+                partBack->translate(x, partBack->getTranslateY());
+                part->show();
+                partBack->show();
+            }
+        }
+        if (diff > 0) {
+            num->setWhite(JUtility::TColor(0xff, 0xe0, 0x61, 0xff));  // vt +0x14c
+            sign->setWhite(JUtility::TColor(0xff, 0xe0, 0x61, 0xff));  // vt +0x14c
+        }
+    }
+
+    // 0x0294b3ec: "New Record!" (0x4eb) on the panel.
+    void setNewRecord(bool on) {
+        if (!on) {
+            return;
+        }
+        if (J2DTextBox* t = (J2DTextBox*)scr->search(MULTI_CHAR('t_newrec'))) {
+            char buf[64];
+            dMeter2Info_getString(0x4EB, buf, NULL);
+            tphdSetf(t, 0x40, "%s", buf);
+        }
+        if (J2DPane* p = scr->search(MULTI_CHAR('t_w_04'))) {
+            p->show();
+        }
+    }
+
+    // 0x0294a108: Nm_02 = amiibo_n global matrix scaled by amiibo_n / w_dat_i1.
+    void draw() {
+        if (!visible || scr == NULL || frame == NULL || nm02 == NULL || datI1 == NULL) {
+            return;
+        }
+        const f32 sx = frame->getWidth() / datI1->getWidth();
+        const f32 sy = frame->getHeight() / datI1->getHeight();
+        Mtx scale;
+        Mtx m;
+        MTXScale(scale, sx, sy, 1.0f);
+        MTXConcat(frame->getGlbMtx(), scale, m);
+        nm02->setMtx(m);
+        scr->draw(0.0f, 0.0f, dComIfGp_getCurrentGrafPort());
+    }
+
+    void destroy() {
+        if (scr != NULL) {
+            JKR_DELETE(scr);
+        }
+        scr = NULL;
+        frame = NULL;
+        nm02 = NULL;
+        datI1 = NULL;
+        levelV = NULL;
+        visible = false;
+    }
+};
+TphdAmiiboHearts s_tphdHearts;
+struct dDlst_TphdHearts_c : public dDlst_base_c {
+    virtual void draw() { s_tphdHearts.draw(); }
+};
+dDlst_TphdHearts_c s_tphdHeartsDlst;
+}  // namespace
+
+namespace {
+bool s_tphdCapOverride = false;
+u16 s_tphdCapA = 0;
+u16 s_tphdCapB = 0;
+// Save menu mode 3 (the game over, 0x02a05e68): drawn over zelda_game_over.blo, so no black
+// canvas fill under it, and a caption without text greys its badge (0x02a0556c / 0x02a0575c).
+bool s_tphdGameOverMode = false;
+}  // namespace
+
+namespace {
+// TPHD "Cave of Shadows Record" panel (Wii U class 0x029a1ea8, screen 0x029a17d8 on
+// zelda_file_select_los_record.blo, drawn by 0x029a16e8 inside losrpt_n, count-up 0x029a29d8).
+// The record of the previous run is in the file (Wii U 0x10145de0..0x10145dec, here
+// dSv_reserve_c::tphdLosRecord()).
+const JUtility::TColor kTphdRecColor(0xff, 0xe0, 0x61, 0xff);  // 0x029a32f0
+
+struct TphdLosRecord {
+    J2DScreen* scr = NULL;
+    J2DPane* frame = NULL;  // losrpt_n of the save screen
+    J2DPane* nm02 = NULL;
+    J2DPane* submenu = NULL;
+    J2DTextBox* prompt = NULL;
+    J2DTextBox* timeV = NULL;
+    J2DTextBox* comboV = NULL;
+    J2DTextBox* dmgV = NULL;
+    J2DPane* amLabel[3] = {};
+    J2DPicture* amIcon[3] = {};
+    J2DTextBox* amValue[3] = {};
+    bool visible = false;
+    bool done = false;     // +0x22
+    u8 step = 0;           // +0x23
+    u8 sub = 0;            // +0x24
+    s16 wait = 0;          // +0x20
+    s32 prevTime = -1;     // +0x34
+    int prevCombo = 0;     // +0x38
+    int prevDamage = 0;    // +0x3c
+    int entryHearts = 0;   // +0x28
+    int entryMax = 0;      // +0x2c
+    int from = 0, to = 0, cur = 0, total = 0;  // +0x94 .. +0xa0
+    int dmgTick = 8;       // 0x10122f64
+
+    J2DTextBox* text(u64 tag, u32 msg) {
+        J2DTextBox* t = (J2DTextBox*)scr->search(tag);
+        if (t != NULL) {
+            t->setFont(mDoExt_getMesgFont());
+            t->setString(0x80, "");
+            if (msg != 0) {
+                char buf[128];
+                dMeter2Info_getString(msg, buf, NULL);
+                tphdSetf(t, 0x80, "%s", buf);
+            }
+        }
+        return t;
+    }
+
+    void hide(u64 tag) {
+        if (J2DPane* p = scr->search(tag)) {
+            p->hide();
+        }
+    }
+
+    void create(JKRArchive* arc, J2DPane* losrpt) {
+        if (scr != NULL) {
+            return;
+        }
+        scr = JKR_NEW J2DScreen();
+        if (!scr->setPriority("zelda_file_select_los_record.blo", 0x1100000, arc)) {
+            JKR_DELETE(scr);
+            scr = NULL;
+            return;
+        }
+        frame = losrpt;
+        nm02 = scr->search(MULTI_CHAR('Nm_02'));
+        submenu = scr->search(MULTI_CHAR('submenu'));
+        text(MULTI_CHAR('amused_t'), 0x4E6);  // "amiibo used:"
+        text(MULTI_CHAR('cmtime_t'), 0x4E7);  // "Completion time:"
+        text(MULTI_CHAR('mxcomb_t'), 0x4E8);  // "Max combo:"
+        text(MULTI_CHAR('dmgrec_t'), 0x4E9);  // "Damage taken:"
+        text(MULTI_CHAR('amwolf_l'), 0x4EC);
+        text(MULTI_CHAR('amganf_l'), 0x4EC);
+        prompt = text(MULTI_CHAR('prompt_t'), 0);
+        text(MULTI_CHAR('cl_bt_tx'), 0x4EF);  // "Close"
+        hide(MULTI_CHAR('promp_i1'));
+        hide(MULTI_CHAR('promp_i2'));
+        timeV = text(MULTI_CHAR('cmtime_v'), 0);
+        comboV = text(MULTI_CHAR('mxcomb_v'), 0);
+        dmgV = text(MULTI_CHAR('dmgrec_v'), 0);
+        static const u64 lab[3] = {MULTI_CHAR('amwolf_l'), MULTI_CHAR('amganf_l'), 0};
+        static const u64 ico[3] = {MULTI_CHAR('amwolf_i'), MULTI_CHAR('amganf_i'), MULTI_CHAR('amzeld_i')};
+        static const u64 val[3] = {MULTI_CHAR('amwolf_v'), MULTI_CHAR('amganf_v'), MULTI_CHAR('amzeld_v')};
+        for (int i = 0; i < 3; i++) {
+            amLabel[i] = lab[i] != 0 ? scr->search(lab[i]) : NULL;
+            amIcon[i] = (J2DPicture*)scr->search(ico[i]);
+            amValue[i] = text(val[i], 0);
+            if (amIcon[i] != NULL) {
+                amIcon[i]->setAlpha(0x40);  // DAT_10122f68
+            }
+            if (amLabel[i] != NULL) {
+                amLabel[i]->hide();
+            }
+        }
+        hide(MULTI_CHAR('cl_bt_tx'));
+        hide(MULTI_CHAR('cl_bt_im'));
+        hide(MULTI_CHAR('dmghea_1'));
+        hide(MULTI_CHAR('dmghea_2'));
+        hide(MULTI_CHAR('dmghea_3'));
+    }
+
+    // 0x029a2224: amiibo slot 0 Wolf Link / 1 Ganondorf ("%d", floor) / 2 Link-Zelda ("x%d").
+    void setAmiibo(int slot, int n) {
+        if (amIcon[slot] != NULL) {
+            amIcon[slot]->setAlpha(n < 1 ? 0x40 : 0xff);
+        }
+        if (amLabel[slot] != NULL) {
+            if (n < 1) {
+                amLabel[slot]->hide();
+            } else {
+                amLabel[slot]->show();
+            }
+        }
+        if (amValue[slot] == NULL) {
+            return;
+        }
+        if (n < 1) {
+            amValue[slot]->setString(0x80, "");
+            return;
+        }
+        char fmt[32];
+        dMeter2Info_getString(slot == 2 ? 0x356 : 0x357, fmt, NULL);
+        tphdSetf(amValue[slot], 0x80, fmt, n);
+    }
+
+    // 0x029a2370
+    void setTime(u32 ms) {
+        if (timeV == NULL) {
+            return;
+        }
+        if (ms >= 360000000) {
+            timeV->setString(0x80, "99:59:59.99");
+            return;
+        }
+        const u32 s = ms / 1000;
+        tphdSetf(timeV, 0x80, "%d:%02d:%05.2f", s / 3600, (s % 3600) / 60,
+                         (f32)(s % 60) + (f32)(ms % 1000) / 1000.0f);
+    }
+
+    void setCombo(int v) {
+        if (comboV != NULL) {
+            tphdSetf(comboV, 0x80, "%d", v);
+        }
+    }
+
+    // 0x029a24a0: "heart x N" + the quarter heart when the count ended.
+    void setDamage(int v, bool counting) {
+        if (dmgV == NULL) {
+            return;
+        }
+        if (J2DPane* p = scr->search(MULTI_CHAR('dmghea_1'))) {
+            p->show();
+        }
+        char fmt[32];
+        dMeter2Info_getString(0x356, fmt, NULL);
+        const int whole = std::abs(v / 4);
+        tphdSetf(dmgV, 0x80, fmt, whole);
+        J2DPicture* part = (J2DPicture*)scr->search(MULTI_CHAR('dmghea_2'));
+        J2DPane* back = scr->search(MULTI_CHAR('dmghea_3'));
+        if (part == NULL || back == NULL) {
+            return;
+        }
+        static f32 s_x = 0.0f;
+        static bool s_xSet = false;
+        if (!s_xSet) {
+            s_x = part->getTranslateX();
+            s_xSet = true;
+        }
+        const int rest = std::abs(v % 4);
+        if (rest == 0 || counting) {
+            part->hide();
+            back->hide();
+            return;
+        }
+        static const char* tex[4] = {"tt_heart_00.bti", "tt_heart_01.bti", "tt_heart_02.bti",
+                                     "tt_heart_03.bti"};
+        char tmp[64];
+        std::snprintf(tmp, sizeof(tmp), fmt, whole);  // getStringPtr() is a span here
+        tphdSetf(dmgV, 0x80, "%s +", tmp);
+        part->changeTexture(tex[rest], 0);
+        const f32 x = s_x + (whole > 99 ? 12.0f : 0.0f);
+        part->translate(x, part->getTranslateY());
+        back->translate(x, back->getTranslateY());
+        part->show();
+        back->show();
+    }
+
+    // 0x029a2048 / 0x029a20e0
+    void showPrompt(u32 msg) {
+        if (prompt != NULL) {
+            char buf[256];
+            dMeter2Info_getString(msg, buf, NULL);
+            tphdSetf(prompt, 0x100, "%s", buf);
+        }
+        if (J2DPane* p = scr->search(MULTI_CHAR('promp_i1'))) {
+            p->show();
+        }
+        if (J2DPane* p = scr->search(MULTI_CHAR('promp_i2'))) {
+            p->show();
+        }
+    }
+    void hidePrompt() {
+        if (prompt != NULL) {
+            prompt->setString(0x100, "");
+        }
+        hide(MULTI_CHAR('promp_i1'));
+        hide(MULTI_CHAR('promp_i2'));
+    }
+    // 0x029a217c: the "Close" button.
+    void showClose() {
+        if (J2DPane* p = scr->search(MULTI_CHAR('cl_bt_tx'))) {
+            p->show();
+        }
+        if (J2DPane* p = scr->search(MULTI_CHAR('cl_bt_im'))) {
+            p->show();
+        }
+    }
+
+    // 0x029a28e0
+    bool lerp(int* o_v) {
+        cur++;
+        if (cur >= total) {
+            *o_v = to;
+            return true;
+        }
+        const f64 t = (f64)cur / (f64)total;
+        *o_v = (int)(t * to + (1.0 - t) * from);
+        return false;
+    }
+
+    void draw() {
+        if (!visible || scr == NULL || frame == NULL || nm02 == NULL || submenu == NULL) {
+            return;
+        }
+        Mtx scale;
+        Mtx m;
+        MTXScale(scale, frame->getWidth() / submenu->getWidth(), frame->getHeight() / submenu->getHeight(),
+                 1.0f);
+        MTXConcat(frame->getGlbMtx(), scale, m);
+        // Calibrated on a Wii U capture of this screen (not found in 0x029a16e8, which matches the
+        // code above): there the prompt box (data_n x = -52) is centred under the table, i.e. the
+        // whole los_record layout sits 28 Nm_02 units more to the right than with the plain matrix.
+        Mtx shift;
+        MTXTrans(shift, 28.0f, 0.0f, 0.0f);
+        MTXConcat(m, shift, m);
+        nm02->setMtx(m);
+        scr->draw(0.0f, 0.0f, dComIfGp_getCurrentGrafPort());
+    }
+
+    void destroy() {
+        if (scr != NULL) {
+            JKR_DELETE(scr);
+        }
+        *this = TphdLosRecord();
+    }
+};
+TphdLosRecord s_tphdRecord;
+struct dDlst_TphdRecord_c : public dDlst_base_c {
+    virtual void draw() { s_tphdRecord.draw(); }
+};
+dDlst_TphdRecord_c s_tphdRecordDlst;
+
+// The amiibo window of the save menu (Wii U +0x4c, created by the screen set): the hearts write.
+dAmiiboSession_c* s_tphdRecSession = NULL;
+struct dDlst_TphdRecSession_c : public dDlst_base_c {
+    virtual void draw() {
+        if (s_tphdRecSession != NULL) {
+            dComIfGp_getCurrentGrafPort()->setup2D();
+            s_tphdRecSession->draw();
+        }
+    }
+};
+dDlst_TphdRecSession_c s_tphdRecSessionDlst;
+}  // namespace
+
 #endif
 #endif
 
@@ -164,18 +737,39 @@ dMenu_save_c::dMenu_save_c() {
     mDisplayMenu = false;
     mpMount = NULL;
     field_0x21a2 = 0;
+#if TARGET_PC
+    mTphdCave = false;
+    mTphdCaveSaved = false;
+    mTphdCaveYes = false;
+    mTphdAmiAnm = NULL;
+    mTphdAmiFrame = 0;
+    mTphdAmiEnd = 0;
+    mTphdOpenCnt = 0;
+    mTphdMgY = 0.0f;
+    mTphdHasHearts = false;
+    mTphdTitleShown = false;
+    mTphdRecord = false;
+    mTphdRecQuit = false;
+    mTphdRecYes = false;
+#endif
     field_0x21a1 = 0;
 }
 
 void dMenu_save_c::_create() {
     stick = JKR_NEW STControl(2, 2, 1, 1, 0.9f, 0.5f, 0, 0x2000);
 
-    if (mUseType == TYPE_DEFAULT || mUseType == TYPE_WHITE_EVENT || mUseType == TYPE_BLACK_EVENT) {
+    if (mUseType == TYPE_DEFAULT || mUseType == TYPE_WHITE_EVENT || mUseType == TYPE_BLACK_EVENT
+        IF_DUSK(|| tphdGameOver()))
+    {
         mpMount =
             mDoDvdThd_mountArchive_c::create("/res/Layout/saveres.arc", 0, mDoExt_getJ2dHeap());
     }
 
-    if (mUseType == 2 || mUseType == TYPE_WHITE_EVENT || mUseType == TYPE_BLACK_EVENT) {
+    // TPHD 0x02a0256c: the game over (Wii U mode 3) mounts saveres.arc and asks on the save screen,
+    // it has no explain window.
+    if ((mUseType == 2 IF_DUSK(&& !tphdGameOver())) || mUseType == TYPE_WHITE_EVENT ||
+        mUseType == TYPE_BLACK_EVENT)
+    {
         u8 var_r31;
         switch (mUseType) {
         case 2:
@@ -409,13 +1003,13 @@ void dMenu_save_c::screenSet() {
     // with tmoyou00..09 hidden; both with the sub font (FUN_02addfbc) 27 / 27, line 20.
     const bool tabiHeader = dusk::version::isRegionJpn();
     const bool jpErrTags = tabiHeader;
-    if (dusk::tphd_active() && tabiHeader) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Save) && tabiHeader) {
         mSaveSel.Scr->search(MULTI_CHAR('t_for'))->hide();
         mSaveSel.Scr->search(MULTI_CHAR('t_for1'))->hide();
         if (J2DPane* p = mSaveSel.Scr->search(MULTI_CHAR('w_tabi_1'))) {
             p->hide();
         }
-    } else if (dusk::tphd_active()) {
+    } else if (dusk::tphd::hd_ui(dusk::tphd::Ui::Save)) {
         mSaveSel.Scr->search(MULTI_CHAR('w_tabi_s'))->hide();
         mSaveSel.Scr->search(MULTI_CHAR('w_tabi_x'))->hide();
         for (int i = 0; i < 10; i++) {
@@ -450,7 +1044,7 @@ void dMenu_save_c::screenSet() {
         ((J2DTextBox*)mpHeaderTxtPane[i]->getPanePtr())->setFont(mSaveSel.font[0]);
         ((J2DTextBox*)mpHeaderTxtPane[i]->getPanePtr())->setString(0x100, "");
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Save)) {
             J2DTextBox* tb = (J2DTextBox*)mpHeaderTxtPane[i]->getPanePtr();
             tb->setFont(mSaveSel.font[1]);
             tb->setFontSize(27.0f, 27.0f);
@@ -604,7 +1198,9 @@ void dMenu_save_c::displayInit() {
 bool dMenu_save_c::_open() {
     field_0x1bf = 1;
 
-    if (mUseType == TYPE_DEFAULT || mUseType == TYPE_WHITE_EVENT || mUseType == TYPE_BLACK_EVENT) {
+    if (mUseType == TYPE_DEFAULT || mUseType == TYPE_WHITE_EVENT || mUseType == TYPE_BLACK_EVENT
+        IF_DUSK(|| tphdGameOver()))
+    {
         if (!mpMount->sync()) {
             return false;
         }
@@ -613,7 +1209,7 @@ bool dMenu_save_c::_open() {
             mpArchive = mpMount->getArchive();
             screenSet();
 
-            if (mUseType == TYPE_DEFAULT) {
+            if (mUseType == TYPE_DEFAULT IF_DUSK(|| tphdGameOver())) {
                 mDisplayMenu = true;
                 field_0x1bf = 0;
             }
@@ -629,6 +1225,50 @@ bool dMenu_save_c::_open() {
 
     switch (mUseType) {
     case TYPE_DEFAULT:
+#if TARGET_PC
+        if (mTphdRecord) {
+            tphdRecordOpen();
+            break;
+        }
+        if (mTphdCave) {
+            // TPHD save mode 6 open (0x02a05xxx): title 0x19d "Cave of Shadows" in the header and
+            // in a_title, buttons 0x19e "Save and begin" / 0x19f "Cancel", and the Wolf Link
+            // hearts panel when the amiibo of the run has hearts saved (app area +0x12 > 0).
+            headerTxtSet(0x19D);
+            tphdCaveTitle(0x19D);
+            tphdCaveYesNoText(true);
+            mYesNoCursor = CURSOR_YES;
+            mYesNoPrevCursor = CURSOR_NO;
+            const u8* area = dusk::tphd::amiibo::app_area();
+            mTphdHasHearts = area != NULL && (s8)area[0x12] >= 1;
+            J2DPane* amiiboN = mSaveSel.Scr->search(MULTI_CHAR('amiibo_n'));
+            J2DPane* aTitle = mSaveSel.Scr->search(MULTI_CHAR('a_title'));
+            J2DPane* mgN = mSaveSel.Scr->search(MULTI_CHAR('w_mg_n'));
+            if (amiiboN != NULL) {
+                amiiboN->hide();
+            }
+            s_tphdHearts.visible = false;
+            mTphdOpenCnt = 50;
+            mTphdMgY = mgN != NULL ? mgN->getTranslateY() : 0.0f;
+            if (!mTphdHasHearts) {
+                tphdAmiAnmSet(4000, 4010);
+                if (mgN != NULL) {
+                    mgN->hide();
+                }
+                if (aTitle != NULL) {
+                    aTitle->show();
+                }
+                mTphdTitleShown = true;
+            } else {
+                if (aTitle != NULL) {
+                    aTitle->hide();
+                }
+                mTphdTitleShown = false;
+            }
+            mMenuProc = PROC_TPHD_CAVE_OPEN;
+            break;
+        }
+#endif
         mMenuProc = PROC_MEMCARD_CHECK;
         break;
     case TYPE_WHITE_EVENT:
@@ -638,6 +1278,11 @@ bool dMenu_save_c::_open() {
         mMenuProc = PROC_SAVE_QUESTION;
         break;
     case 2:
+#if TARGET_PC
+        if (tphdGameOver()) {
+            tphdGameOverOpen();
+        }
+#endif
         mMenuProc = PROC_RETRY_QUESTION0;
         break;
     }
@@ -651,6 +1296,684 @@ bool dMenu_save_c::_open() {
     return true;
 }
 
+#if TARGET_PC
+bool dMenu_save_c::tphdGameOver() const {
+    return mUseType == 2 && dusk::tphd::hd_ui(dusk::tphd::Ui::Save) && dusk::tphd::hd_ui(dusk::tphd::Ui::GameOver);
+}
+
+// TPHD 0x02a05e68 (mode 3, the game over): the save screen without its background (w_mg_n,
+// w_dmbas0, w_dmhibi hidden), wmenu_n at (-511, 355), the buttons "Title Screen" (0x154, yes) /
+// "Retry" (0x155, no) with the cursor on Retry, the "Confirm" caption (0x02a056a0(1)) and the
+// buttons coming in (0x829 -> 0x833).
+void dMenu_save_c::tphdGameOverOpen() {
+    for (u64 tag : {MULTI_CHAR('w_mg_n'), MULTI_CHAR('w_dmbas0'), MULTI_CHAR('w_dmhibi')}) {
+        if (J2DPane* p = mSaveSel.Scr->search(tag)) {
+            p->hide();
+        }
+    }
+    if (J2DPane* p = mSaveSel.Scr->search(MULTI_CHAR('wmenu_n'))) {
+        p->translate(-511.0f, 355.0f);
+    }
+    static const u16 msg[2] = {0x155, 0x154};  // [0] = no pane, [1] = yes pane
+    for (int i = 0; i < 2; i++) {
+        char message[64];
+        fopMsgM_messageGet(message, msg[i]);
+        ((J2DTextBox*)mpNoYesTxt[i]->getPanePtr())->setString(64, message);
+    }
+    mYesNoCursor = CURSOR_NO;
+    mYesNoPrevCursor = CURSOR_YES;
+    s_tphdCapOverride = true;
+    s_tphdCapA = 0x40C;
+    s_tphdCapB = 0;
+    s_tphdGameOverMode = true;
+    s_tphdSaveIconA = 0xFFFF;  // re-apply the captions with the greyed badge
+    s_tphdSaveIconB = 0xFFFF;
+    ketteiTxtDispAnmInit(1);
+    yesnoMenuMoveAnmInitSet(0x829, 0x833, 1);
+}
+
+void dMenu_save_c::tphdCaveYesNoText(bool i_cave) {
+    static const u16 caveMsg[2] = {0x19F, 0x19E};  // [0] = no pane, [1] = yes pane
+    static const u16 defMsg[2] = {0x08, 0x07};     // screenSet l_msgNum0
+    for (int i = 0; i < 2; i++) {
+        char message[64];
+        fopMsgM_messageGet(message, i_cave ? caveMsg[i] : defMsg[i]);
+        ((J2DTextBox*)mpNoYesTxt[i]->getPanePtr())->setString(64, message);
+    }
+}
+
+// FUN_02a05d20: zelda_file_select2.bck on amiibo_n and a_title (4000 -> 4010 grows them in).
+void dMenu_save_c::tphdAmiAnmSet(int i_from, int i_to) {
+    if (mTphdAmiAnm == NULL) {
+        void* bck = JKRGetNameResource("zelda_file_select2.bck", mpArchive);
+        if (bck == NULL) {
+            return;
+        }
+        mTphdAmiAnm = (J2DAnmTransformKey*)J2DAnmLoaderDataBase::load(bck);
+    }
+    mTphdAmiFrame = i_from;
+    mTphdAmiEnd = i_to;
+    mTphdAmiAnm->setFrame(i_from);
+    static const u64 tags[3] = {MULTI_CHAR('amiibo_n'), MULTI_CHAR('a_title'), MULTI_CHAR('losrpt_n')};
+    for (u64 tag : tags) {
+        if (tag == MULTI_CHAR('losrpt_n') && !mTphdRecord) {
+            continue;
+        }
+        if (J2DPane* p = mSaveSel.Scr->search(tag)) {
+            p->setAnimation(mTphdAmiAnm);
+            p->animationTransform();
+        }
+    }
+}
+
+// FUN_02a07b50: 2 frames per step.
+bool dMenu_save_c::tphdAmiAnmStep() {
+    if (mTphdAmiAnm == NULL || mTphdAmiFrame == mTphdAmiEnd) {
+        return true;
+    }
+    if (mTphdAmiFrame < mTphdAmiEnd) {
+        mTphdAmiFrame = std::min(mTphdAmiFrame + 2, mTphdAmiEnd);
+    } else {
+        mTphdAmiFrame = std::max(mTphdAmiFrame - 2, mTphdAmiEnd);
+    }
+    mTphdAmiAnm->setFrame(mTphdAmiFrame);
+    static const u64 tags[3] = {MULTI_CHAR('amiibo_n'), MULTI_CHAR('a_title'), MULTI_CHAR('losrpt_n')};
+    for (u64 tag : tags) {
+        if (tag == MULTI_CHAR('losrpt_n') && !mTphdRecord) {
+            continue;
+        }
+        if (J2DPane* p = mSaveSel.Scr->search(tag)) {
+            p->animationTransform();
+        }
+    }
+    return false;
+}
+
+// FUN_02a05bec also writes the title into the a_title box (t_for2, w_tabi_1 in Japanese).
+void dMenu_save_c::tphdCaveTitle(u16 i_msg) {
+    const bool jpn = dusk::version::isRegionJpn();
+    J2DTextBox* on = (J2DTextBox*)mSaveSel.Scr->search(jpn ? MULTI_CHAR('w_tabi_1') : MULTI_CHAR('t_for2'));
+    J2DTextBox* off = (J2DTextBox*)mSaveSel.Scr->search(jpn ? MULTI_CHAR('t_for2') : MULTI_CHAR('w_tabi_1'));
+    if (off != NULL) {
+        off->hide();
+    }
+    if (on != NULL) {
+        // Wii U screen set: t_for2 uses param_1[6], the sub font (0x02addfbc).
+        on->setFont(mSaveSel.font[1]);
+        mSaveSel.mMsgString->getString(i_msg, on, NULL, mSaveSel.font[1], NULL, 0);
+        on->show();
+    }
+}
+
+// The title of the a_title box (t_for2, 25 x 25 in the blo) is grown by zelda_file_select2.bck to
+// 1.25 and a_title is 'n_43' (squeezed back to 1:1 on the stretched screen), so it came out taller
+// and narrower than the same text in the header. Its font size is set so that, once the bck ends,
+// it is drawn exactly like the header text (same size and aspect, as in the Wii U captures).
+void dMenu_save_c::tphdFitCaveTitle() {
+    if (!mTphdTitleShown) {
+        return;
+    }
+    J2DPane* aTitle = mSaveSel.Scr->search(MULTI_CHAR('a_title'));
+    J2DTextBox* t = (J2DTextBox*)mSaveSel.Scr->search(
+        dusk::version::isRegionJpn() ? MULTI_CHAR('w_tabi_1') : MULTI_CHAR('t_for2'));
+    J2DTextBox* hdr = (J2DTextBox*)mpHeaderTxtPane[0]->getPanePtr();
+    if (aTitle == NULL || t == NULL || hdr == NULL || aTitle->getScaleX() < 0.05f ||
+        aTitle->getScaleY() < 0.05f) {
+        return;
+    }
+    const f32 kFinal = 1.25f;  // a_title scale at frame 4010 of zelda_file_select2.bck
+    const f32 tx = std::fabs(t->getGlbMtx()[0][0]) / aTitle->getScaleX();
+    const f32 ty = std::fabs(t->getGlbMtx()[1][1]) / aTitle->getScaleY();
+    const f32 rx = std::fabs(mSaveSel.Scr->getGlbMtx()[0][0]);
+    const f32 ry = std::fabs(mSaveSel.Scr->getGlbMtx()[1][1]);
+    if (tx < 0.001f || ty < 0.001f || rx < 0.001f || ry < 0.001f) {
+        return;
+    }
+    J2DTextBox::TFontSize size;
+    hdr->getFontSize(size);
+    t->setFontSize(size.mSizeX * rx / (tx * kFinal), size.mSizeY * ry / (ty * kFinal));
+    t->setCharSpace(hdr->getCharSpace() * rx / (tx * kFinal));
+}
+
+// TPHD 0x02a0c7d0 (state 0x3d): 50 frames (with hearts the header slides up during the last 20),
+// then the A / B captions, the buttons (0x83d -> 0x847) and the hearts panel grow in; selection
+// starts once everything is still.
+void dMenu_save_c::tphdCaveOpen() {
+    // 0x02a0c7d0 runs the header text fade (0x02a06378) and the amiibo_n / a_title bck
+    // (0x02a07b50) every frame, also during the 50 frame wait.
+    tphdFitCaveTitle();  // before the bck step: the matrices are those of the last drawn frame
+    const bool headerTxtChanged = headerTxtChangeAnm();
+    const bool amiAnm = tphdAmiAnmStep();
+    if (mTphdOpenCnt != 0) {
+        if (mTphdHasHearts) {
+            if (J2DPane* mgN = mSaveSel.Scr->search(MULTI_CHAR('w_mg_n'))) {
+                const int i = std::min(mTphdOpenCnt - 1, 20);
+                mgN->translate(mgN->getTranslateX(), mTphdMgY + (f32)((i * 190) / 20));
+            }
+        }
+        if (mTphdOpenCnt-- != 1) {
+            return;
+        }
+        ketteiTxtDispAnmInit(1);
+        modoruTxtDispAnmInit(1);
+        s_tphdCapOverride = true;  // 0x02a056a0(1) / 0x02a05890(1): "Confirm" / "Back"
+        s_tphdCapA = 0x40C;
+        s_tphdCapB = 0x3F9;
+        yesnoMenuMoveAnmInitSet(0x83D, 0x847, 1);
+        J2DPane* amiiboN = mSaveSel.Scr->search(MULTI_CHAR('amiibo_n'));
+        s_tphdHearts.create(mpArchive, amiiboN);
+        if (s_tphdHearts.set(dusk::tphd::amiibo::app_area())) {
+            tphdAmiAnmSet(4000, 4010);
+            if (amiiboN != NULL) {
+                amiiboN->show();
+            }
+            s_tphdHearts.visible = true;
+        }
+    }
+    bool moveAnm = yesnoMenuMoveAnm();
+    bool kettei = ketteiTxtDispAnm();
+    bool modoru = modoruTxtDispAnm();
+    if (moveAnm && headerTxtChanged && kettei && modoru && amiAnm) {
+        yesnoCursorShow();
+        mMenuProc = PROC_TPHD_CAVE_SELECT;
+    }
+}
+
+// TPHD 0x02a0c9a0 (state 0x3e): A on "Save and begin" -> 0x3f (the normal save), "Cancel" or B
+// -> 0x40 (close). Both close the buttons (0x833 -> 0x829) and shrink the title / hearts.
+void dMenu_save_c::tphdCaveSelect() {
+    tphdFitCaveTitle();  // the glyph scale of the last drawn frame, now with the bck at its end
+    bool selected = false;
+    if (mDoCPd_c::getTrigB(PAD_1)) {
+        mDoAud_seStart(Z2SE_SY_CURSOR_CANCEL, NULL, 0, 0);
+        mSelIcon->setAlphaRate(0.0f);
+        mYesNoCursor = CURSOR_NO;
+        selected = true;
+    } else {
+        selected = errYesNoSelect(0, 0);
+    }
+    if (!selected) {
+        return;
+    }
+    mTphdCaveYes = mYesNoCursor == CURSOR_YES;
+    yesnoMenuMoveAnmInitSet(0x833, 0x829, 1);
+    tphdAmiAnmSet(4010, 4000);
+    mMenuProc = PROC_TPHD_CAVE_CLOSE;
+}
+
+// TPHD 0x02a0cab4 (state 0x3f) / 0x02a0cb64 (state 0x40).
+void dMenu_save_c::tphdCaveClose() {
+    bool moveAnm = yesnoMenuMoveAnm();
+    bool amiAnm = tphdAmiAnmStep();
+    if (!moveAnm || !amiAnm) {
+        return;
+    }
+    tphdCaveYesNoText(false);
+    s_tphdCapOverride = false;
+    s_tphdHearts.visible = false;
+    if (J2DPane* p = mSaveSel.Scr->search(MULTI_CHAR('amiibo_n'))) {
+        p->hide();
+    }
+    if (mTphdTitleShown) {
+        if (J2DPane* p = mSaveSel.Scr->search(MULTI_CHAR('a_title'))) {
+            p->hide();
+        }
+        mTphdTitleShown = false;
+    }
+    if (J2DPane* mgN = mSaveSel.Scr->search(MULTI_CHAR('w_mg_n'))) {
+        mgN->translate(mgN->getTranslateX(), mTphdMgY);
+        mgN->show();
+    }
+    if (mTphdCaveYes) {
+        mMenuProc = PROC_MEMCARD_CHECK;
+    } else {
+        mEndStatus = 1;
+        mSaveStatus = 3;
+        mMenuProc = PROC_SAVE_WAIT;
+    }
+}
+
+// ---- TPHD save mode 7: "Cave of Shadows Record" (opened by the section-end Midna warp) ----------
+
+// _open mode 7 (0x02a05xxx) + record init 0x029a275c.
+void dMenu_save_c::tphdRecordOpen() {
+    headerTxtSet(0x4EA);  // "Cave of Shadows Record"
+    s_tphdCapOverride = true;
+    s_tphdCapA = 0x425;   // "Skip" while counting (0x02a0556c)
+    s_tphdCapB = 0;
+    J2DPane* amiiboN = mSaveSel.Scr->search(MULTI_CHAR('amiibo_n'));
+    J2DPane* losrpt = mSaveSel.Scr->search(MULTI_CHAR('losrpt_n'));
+    if (J2DPane* p = mSaveSel.Scr->search(MULTI_CHAR('a_title'))) {
+        p->hide();
+    }
+    s_tphdHearts.create(mpArchive, amiiboN);
+    s_tphdRecord.create(mpArchive, losrpt);
+    TphdLosRecord& rec = s_tphdRecord;
+    dusk::tphd::LosState* los = dusk::tphd::los_state();
+    const dusk::tphd::LosEntryAmiibo& entry = dusk::tphd::los_entry_amiibo();
+    const u8* r = dComIfGs_getSaveData()->getReserve().tphdLosRecord();
+    if ((s8)r[7] < 1) {
+        rec.prevTime = -1;
+        rec.prevCombo = 0;
+        rec.prevDamage = 0;
+    } else {
+        rec.setAmiibo(0, (s8)r[9]);
+        rec.setAmiibo(1, (s8)r[10]);
+        rec.setAmiibo(2, (s8)r[11]);
+        rec.prevTime = (s32)((r[0] << 24) | (r[1] << 16) | (r[2] << 8) | r[3]);
+        rec.prevDamage = (s16)((r[4] << 8) | r[5]);
+        rec.prevCombo = (s8)r[8];
+        rec.setTime((u32)rec.prevTime);
+        rec.setCombo(rec.prevCombo);
+        rec.setDamage(rec.prevDamage, false);
+    }
+    rec.entryHearts = entry.valid && (s8)entry.data[1] > 0 ? (s8)entry.data[1] : 0;
+    rec.entryMax = entry.valid && (s8)entry.data[2] > 0 ? (s8)entry.data[2] : 0;
+    s_tphdHearts.setLifeMax(rec.entryHearts, rec.entryMax);
+    s_tphdHearts.setLevel(dusk::tphd::los_floor_index(dComIfGp_roomControl_getStayNo()));
+    (void)los;
+    rec.done = false;
+    rec.step = 0;
+    rec.wait = 0;
+    if (amiiboN != NULL) {
+        amiiboN->show();
+    }
+    if (losrpt != NULL) {
+        losrpt->show();
+    }
+    s_tphdHearts.visible = true;
+    rec.visible = true;
+    tphdAmiAnmSet(4020, 4030);  // amiibo_n up + losrpt_n in (0x02a05d20 / 0x02a05dd4)
+    mMenuProc = PROC_TPHD_REC_OPEN;
+}
+
+// 0x02a0cbcc (state 0x41)
+void dMenu_save_c::tphdRecOpen() {
+    bool header = headerTxtChangeAnm();
+    bool anm = tphdAmiAnmStep();
+    if (header && anm) {
+        mMenuProc = PROC_TPHD_REC_COUNT;
+    }
+}
+
+// 0x029a29d8: the count-up, A skips it (every step in the same frame).
+void dMenu_save_c::tphdRecCountStep() {
+    TphdLosRecord& rec = s_tphdRecord;
+    dusk::tphd::LosState* los = dusk::tphd::los_state();
+    const bool skip = mDoCPd_c::getTrigA(PAD_1);
+    if (!skip && rec.wait != 0) {
+        rec.wait--;
+        return;
+    }
+    const bool hasPrev = rec.prevTime >= 0;
+    const int life = dComIfGs_getLife();
+    const int maxLife = dComIfGs_getMaxLife();
+    const s8 wolf = los != NULL ? los->wolfLinkUsed : -1;
+    const s8 ganon = los != NULL ? los->ganonUsed : -1;
+    int zelda = 0;
+    if (los != NULL) {
+        while (zelda < 10 && los->zeldaUsed[zelda] >= 0) {
+            zelda++;
+        }
+    }
+    const int combo = los != NULL ? los->maxCombo : 0;
+    const int damage = los != NULL ? los->damage : 0;
+    const u32 timeMs = dusk::tphd::los_time_ms();
+    auto playSe = [&](u32 id) {
+        mDoAud_seStart(id, NULL, 0, 0);
+    };
+    do {
+        switch (rec.step) {
+        case 0:
+            rec.step = 1;
+            rec.wait = 10;
+            break;
+        case 1: {
+            const bool done = s_tphdHearts.animTo(life, maxLife, skip);
+            s_tphdHearts.setDiff(s_tphdHearts.life - rec.entryHearts);
+            if (!done) {
+                rec.wait = 3;
+            } else {
+                rec.sub = 0;
+                rec.step = 2;
+                rec.setAmiibo(0, 0);
+                rec.setAmiibo(1, 0);
+                rec.setAmiibo(2, 0);
+                rec.wait = 10;
+                s_tphdHearts.setNewRecord(rec.entryHearts < life);  // 0x029a202c
+            }
+            break;
+        }
+        case 2: {
+            bool shown = false;
+            while (rec.sub < 3 && !shown) {
+                if (rec.sub == 0 && wolf > 0) {
+                    rec.setAmiibo(0, wolf);
+                    shown = true;
+                } else if (rec.sub == 1 && ganon > 0) {
+                    rec.setAmiibo(1, ganon);
+                    shown = true;
+                } else if (rec.sub == 2 && los != NULL && los->zeldaUsed[0] >= 0) {
+                    rec.setAmiibo(2, zelda);
+                    shown = true;
+                }
+                rec.sub++;
+            }
+            if (shown) {
+                playSe(Z2SE_ITEM_RING_IN);
+                if (rec.sub <= 2) {
+                    rec.wait = 10;
+                    break;
+                }
+            }
+            rec.from = hasPrev ? rec.prevTime : 0;
+            rec.to = (int)timeMs;
+            rec.cur = 0;
+            rec.total = 45;
+            rec.step = 3;
+            rec.wait = 10;
+            break;
+        }
+        case 3: {
+            int v;
+            const bool done = rec.lerp(&v);
+            rec.setTime((u32)v);
+            if (!done) {
+                if (rec.cur > 0 && (rec.cur & 1) == 0) {
+                    playSe(Z2SE_CONSUM_INC_CNT_1);
+                }
+                break;
+            }
+            if (!hasPrev || (s32)timeMs < rec.prevTime) {
+                rec.timeV->setWhite(kTphdRecColor);  // vt +0x14c
+            }
+            rec.from = rec.prevCombo;
+            rec.to = combo;
+            rec.cur = 0;
+            rec.total = combo == rec.prevCombo ? 1 : 4 * std::abs(combo - rec.prevCombo);
+            rec.step = 4;
+            rec.wait = 10;
+            playSe(Z2SE_CONSUM_INC_CNT_2);
+            break;
+        }
+        case 4: {
+            int v;
+            const bool done = rec.lerp(&v);
+            rec.setCombo(v);
+            if (!done) {
+                if (rec.cur > 0 && rec.cur % 4 == 0) {
+                    playSe(Z2SE_SY_TALK_CURSOR);
+                }
+                break;
+            }
+            if (!hasPrev || rec.prevCombo < combo) {
+                rec.comboV->setWhite(kTphdRecColor);  // vt +0x14c
+            }
+            rec.from = rec.prevDamage;
+            rec.to = damage;
+            rec.cur = 0;
+            rec.dmgTick = 8;
+            int n = damage == rec.prevDamage ? 1 : std::abs(damage - rec.prevDamage) * 2;
+            if (n > 45) {
+                rec.dmgTick = std::max(2, (45 << 3) / n);
+                n = 45;
+            }
+            rec.total = n;
+            rec.step = 5;
+            rec.wait = 10;
+            playSe(Z2SE_SY_TALK_CURSOR_OK);
+            break;
+        }
+        case 5: {
+            int v;
+            const bool done = rec.lerp(&v);
+            rec.setDamage(v, !done);
+            if (!done) {
+                if (rec.cur > 0 && rec.cur % rec.dmgTick == 0) {
+                    playSe(Z2SE_LUPY_DEC_CNT_1);
+                }
+                break;
+            }
+            if (!hasPrev || damage < rec.prevDamage) {
+                rec.dmgV->setWhite(kTphdRecColor);  // vt +0x14c
+            }
+            rec.step = 6;
+            rec.wait = 10;
+            playSe(Z2SE_LUPY_DEC_CNT_2);
+            break;
+        }
+        case 6:
+            // Hero Mode mark (0x0294b450) only without a previous record.
+            rec.step = 7;
+            break;
+        default:
+            rec.done = true;
+            break;
+        }
+    } while (skip && !rec.done);
+}
+
+// 0x02a0cc40 (state 0x42): count; then store the run as the file's record and ask for the hearts.
+void dMenu_save_c::tphdRecCount() {
+    tphdRecCountStep();
+    TphdLosRecord& rec = s_tphdRecord;
+    if (!rec.done) {
+        return;
+    }
+    s_tphdCapA = 0x40C;  // "Confirm"
+    dusk::tphd::LosState* los = dusk::tphd::los_state();
+    u8* r = dComIfGs_getSaveData()->getReserve().tphdLosRecord();
+    const u32 t = dusk::tphd::los_time_ms();
+    const s16 dmg = los != NULL ? los->damage : 0;
+    r[0] = (u8)(t >> 24);
+    r[1] = (u8)(t >> 16);
+    r[2] = (u8)(t >> 8);
+    r[3] = (u8)t;
+    r[4] = (u8)(dmg >> 8);
+    r[5] = (u8)dmg;
+    r[6] = (u8)dusk::tphd::los_floor_index(dComIfGp_roomControl_getStayNo());
+    r[7] = (u8)dComIfGs_getLife();
+    r[12] = (u8)dComIfGs_getMaxLife();
+    r[8] = (u8)(los != NULL ? los->maxCombo : 0);
+    r[9] = (u8)(los != NULL ? los->wolfLinkUsed : -1);
+    r[10] = (u8)(los != NULL ? los->ganonUsed : -1);
+    u8 n = 0;
+    while (los != NULL && n < 10 && los->zeldaUsed[n] >= 0) {
+        n++;
+    }
+    r[11] = n;
+    if (rec.entryHearts < dComIfGs_getLife() && dusk::tphd::los_entry_amiibo().valid) {
+        // 0x4ed "Save the new number of hearts to your Wolf Link amiibo?", the cursor on No.
+        rec.showPrompt(0x4ED);
+        mYesNoCursor = CURSOR_NO;
+        mYesNoPrevCursor = CURSOR_YES;
+        yesnoMenuMoveAnmInitSet(0x829, 0x833, 1);
+        mMenuProc = PROC_TPHD_REC_YN_OPEN;
+    } else {
+        rec.showClose();
+        mMenuProc = PROC_TPHD_REC_CLOSE_WAIT;
+    }
+}
+
+// 0x02a0cdf4 (state 0x43): "Close", A or B -> write the file and warp to its return place.
+void dMenu_save_c::tphdRecCloseWait() {
+    // 0x02a0cdf4 puts the select cursor on cl_bt_im every frame (offset -1.5, scale 1.0, params
+    // 0.82 / 0.7 / 0.03 / 0.7 / 0.7).
+    if (s_tphdRecord.scr != NULL) {
+        if (J2DPane* p = s_tphdRecord.scr->search(MULTI_CHAR('cl_bt_im'))) {
+            const Vec v0 = p->getGlbVtx(0);
+            const Vec v3 = p->getGlbVtx(3);
+            mSelIcon->setPos((v0.x + v3.x) * 0.5f, (v0.y + v3.y) * 0.5f, p, true);
+            mSelIcon->setTrackOffset(-1.5f, -1.5f);
+            mSelIcon->setScale(1.0f);
+            mSelIcon->setParam(0.82f, 0.7f, 0.03f, 0.7f, 0.7f);
+            mSelIcon->setAlphaRate(1.0f);
+        }
+    }
+    if (mDoCPd_c::getTrigA(PAD_1) || mDoCPd_c::getTrigB(PAD_1)) {
+        mDoAud_seStart(Z2SE_SY_CONTINUE_OK, NULL, 0, 0);
+        tphdRecSaveStart();
+    }
+}
+
+// 0x02a0cf80 / 0x02a0d61c (states 0x44 / 0x49): wait for the buttons.
+void dMenu_save_c::tphdRecYnOpen() {
+    if (yesnoMenuMoveAnm()) {
+        yesnoCursorShow();
+        mMenuProc = mTphdRecQuit ? PROC_TPHD_REC_QUIT_SEL : PROC_TPHD_REC_YN_SEL;
+    }
+}
+
+// 0x02a0cfc4 (state 0x45): Yes -> 0x47 amiibo write, No -> 0x46 "Leave without saving hearts?".
+void dMenu_save_c::tphdRecYnSel() {
+    if (!errYesNoSelect(0, 1)) {
+        return;
+    }
+    const bool yes = mYesNoCursor == CURSOR_YES;
+    mDoAud_seStart(yes ? Z2SE_SY_CURSOR_OK : Z2SE_SY_CURSOR_CANCEL, NULL, 0, 0);
+    yesnoMenuMoveAnmInitSet(0x833, 0x829, 1);
+    s_tphdRecord.hidePrompt();
+    mTphdRecYes = yes;
+    mMenuProc = PROC_TPHD_REC_YN_CLOSE;
+}
+
+// 0x02a0d0dc (0x46) / 0x02a0d53c (0x47) / 0x02a0d794 (0x4b): after the buttons closed.
+void dMenu_save_c::tphdRecYnClose() {
+    if (!yesnoMenuMoveAnm()) {
+        return;
+    }
+    if (mTphdRecQuit) {
+        // 0x4b: back to the hearts question.
+        mTphdRecQuit = false;
+        s_tphdCapB = 0;
+        s_tphdRecord.showPrompt(0x4ED);
+        mYesNoCursor = CURSOR_NO;
+        mYesNoPrevCursor = CURSOR_YES;
+        yesnoMenuMoveAnmInitSet(0x829, 0x833, 1);
+        mMenuProc = PROC_TPHD_REC_YN_OPEN;
+        return;
+    }
+    if (!mTphdRecYes) {
+        // 0x46: "Leave the cave without saving the hearts to the amiibo?" (B caption "Back").
+        tphdRecQuitAsk();
+        return;
+    }
+    // 0x47: write +0x11 floor, +0x12 life, +0x13 max life to the amiibo of the run.
+    const dusk::tphd::LosEntryAmiibo& entry = dusk::tphd::los_entry_amiibo();
+    const u8* r = dComIfGs_getSaveData()->getReserve().tphdLosRecord();
+    u8* area = dusk::tphd::amiibo::app_area();
+    std::memcpy(area, entry.area, 0x34);
+    area[0x11] = r[6];
+    area[0x12] = r[7];
+    area[0x13] = r[12];
+    if (s_tphdRecSession == NULL) {
+        s_tphdRecSession = JKR_NEW dAmiiboSession_c(0);
+    }
+    s_tphdRecSession->setHandler(&dMenu_save_c::tphdRecAmiiboHandler, this);
+    s_tphdRecSession->setMode(dusk::tphd::amiibo::MODE_WRITE);
+    s_tphdRecSession->setWrite(2, entry.tag);
+    dAmiiboSession_c::sound(5);
+    s_tphdRecSession->setMessage(0x61F);  // hold the Wolf Link amiibo
+    s_tphdRecSession->setButtons(0x5f3, 0x5f3, 0x5f3, -1);
+    s_tphdRecSession->setShowWindow(true);
+    mMenuProc = PROC_TPHD_REC_WRITE;
+}
+
+void dMenu_save_c::tphdRecQuitAsk() {
+    mTphdRecQuit = true;
+    s_tphdRecord.showPrompt(0x4EE);
+    s_tphdCapB = 0x3F9;
+    mYesNoCursor = CURSOR_NO;
+    mYesNoPrevCursor = CURSOR_YES;
+    yesnoMenuMoveAnmInitSet(0x829, 0x833, 1);
+    mMenuProc = PROC_TPHD_REC_YN_OPEN;
+}
+
+// 0x02a0d660 (state 0x4a): Yes -> write the file and warp; No or B -> 0x4b.
+void dMenu_save_c::tphdRecQuitSel() {
+    bool sel = false;
+    if (mDoCPd_c::getTrigB(PAD_1)) {
+        mYesNoCursor = CURSOR_NO;
+        mSelIcon->setAlphaRate(0.0f);
+        sel = true;
+    } else {
+        sel = errYesNoSelect(0, 1);
+    }
+    if (!sel) {
+        return;
+    }
+    if (mYesNoCursor == CURSOR_YES) {
+        mDoAud_seStart(Z2SE_SY_CURSOR_OK, NULL, 0, 0);
+        tphdRecSaveStart();
+        return;
+    }
+    mDoAud_seStart(Z2SE_SY_CURSOR_CANCEL, NULL, 0, 0);
+    yesnoMenuMoveAnmInitSet(0x833, 0x829, 1);
+    s_tphdRecord.hidePrompt();
+    mMenuProc = PROC_TPHD_REC_YN_CLOSE;
+}
+
+// 0x02a0d144: the amiibo window handler of the hearts write.
+int dMenu_save_c::tphdRecAmiiboHandler(dAmiiboSession_c* s, void* user) {
+    dMenu_save_c* self = static_cast<dMenu_save_c*>(user);
+    const u32 msg = s->getMessage();
+    const u32 result = s->getResult();
+    if ((result & 0x80000000) == 0) {
+        if (msg == 0x620 || msg == 0x621) {
+            self->tphdRecSaveStart();
+            return 0;
+        }
+        dAmiiboSession_c::sound(9);
+        u8& shown = dComIfGs_getSaveData()->getReserve().tphdAmiiboFlag(3);  // DAT_10145e03
+        s->setMessage(shown == 0 ? 0x620 : 0x621);
+        shown = 1;
+        s->setButtons(0x5f3, 0x5f3, 0x5f3, -1);
+        return 1;
+    }
+    if (result == dusk::tphd::amiibo::kResultWrongTag) {
+        if (msg == 0x622) {
+            s->setMessage(0x61F);
+            s->setButtons(0x5f3, 0x5f3, 0x5f3, -1);
+            s->restart();
+            return 1;
+        }
+        dAmiiboSession_c::sound(1);
+        s->setMessage(0x622);
+        s->setButtons(0x5f3, 0x5f3, 0x5f3, -1);
+        return 1;
+    }
+    if (result != 0xa7e00003 && dAmiiboSession_c::defaultHandler(s, user) != 0) {
+        return 1;
+    }
+    // Cancelled: 0x4ee with the buttons (state 0x49).
+    dAmiiboSession_c::sound(7);
+    s->setMode(0);
+    self->tphdRecQuitAsk();
+    return 0;
+}
+
+void dMenu_save_c::tphdRecWrite() {
+    // State 0x48: the amiibo window works (updated in _move).
+}
+
+// 0x02a08494 (write the current file) + 0x029076e4 (warp to its return place). The menu stays
+// on screen until the scene changes.
+void dMenu_save_c::tphdRecSaveStart() {
+    s_tphdCapA = 0;
+    s_tphdCapB = 0;
+    dusk::tphd::los_section_save_reset();
+    mMenuProc = PROC_TPHD_REC_SAVE;
+}
+
+void dMenu_save_c::tphdRecSave() {
+    if (dusk::tphd::los_section_save_tick()) {
+        dusk::tphd::los_return_to_save_place();
+        mEndStatus = 2;
+        mMenuProc = PROC_SAVE_WAIT;
+    }
+}
+#endif
+
 int dMenu_save_c::_close() {
     mMenuProc = PROC_SAVE_WAIT;
     mSaveStatus = 0;
@@ -659,6 +1982,19 @@ int dMenu_save_c::_close() {
 
 void dMenu_save_c::_delete() {
     JKR_DELETE(stick);
+#if TARGET_PC
+    s_tphdRecord.destroy();
+    if (s_tphdRecSession != NULL) {
+        JKR_DELETE(s_tphdRecSession);
+        s_tphdRecSession = NULL;
+    }
+    s_tphdCapOverride = false;
+    s_tphdHearts.destroy();
+    if (mTphdAmiAnm != NULL) {
+        JKR_DELETE(mTphdAmiAnm);
+        mTphdAmiAnm = NULL;
+    }
+#endif
 
     if (mpScrnExplain != NULL) {
         JKR_DELETE(mpScrnExplain);
@@ -810,7 +2146,7 @@ void dMenu_save_c::_delete() {
 }
 
 typedef void (dMenu_save_c::*menuProcFunc)();
-DUSK_GAME_DATA menuProcFunc MenuSaveProc[62] = {
+DUSK_GAME_DATA menuProcFunc MenuSaveProc[DUSK_IF_ELSE(74, 62)] = {
     &dMenu_save_c::saveQuestion,
     &dMenu_save_c::saveQuestion2,
     &dMenu_save_c::saveQuestion21,
@@ -872,6 +2208,20 @@ DUSK_GAME_DATA menuProcFunc MenuSaveProc[62] = {
     &dMenu_save_c::msgWindowOpen,
     &dMenu_save_c::msgWindowClose,
     &dMenu_save_c::errYesNoCursorMoveAnm,
+#if TARGET_PC
+    &dMenu_save_c::tphdCaveOpen,
+    &dMenu_save_c::tphdCaveSelect,
+    &dMenu_save_c::tphdCaveClose,
+    &dMenu_save_c::tphdRecOpen,
+    &dMenu_save_c::tphdRecCount,
+    &dMenu_save_c::tphdRecCloseWait,
+    &dMenu_save_c::tphdRecYnOpen,
+    &dMenu_save_c::tphdRecYnSel,
+    &dMenu_save_c::tphdRecYnClose,
+    &dMenu_save_c::tphdRecQuitSel,
+    &dMenu_save_c::tphdRecWrite,
+    &dMenu_save_c::tphdRecSave,
+#endif
 };
 
 void dMenu_save_c::_move() {
@@ -885,6 +2235,11 @@ void dMenu_save_c::_move() {
         }
 
         (this->*MenuSaveProc[mMenuProc])();
+#if TARGET_PC
+        if (s_tphdRecSession != NULL) {
+            s_tphdRecSession->update(mMenuProc == PROC_TPHD_REC_WRITE);
+        }
+#endif
         IF_NOT_DUSK(saveSelAnm());
 
         if (mWarning != NULL) {
@@ -974,6 +2329,7 @@ void dMenu_save_c::memCardWatch() {
 
 void dMenu_save_c::saveQuestion() {
     if (YesNoSelect()) {
+
         if (mYesNoCursor == CURSOR_YES) {
             field_0x1c0 = 1;
 
@@ -1549,7 +2905,12 @@ void dMenu_save_c::memCardDataSaveWait2() {
         dComIfGs_setDataNum(mSelectedFile);
         dComIfGs_setNoFile(0);
 
-        if (mUseType == TYPE_WHITE_EVENT || mUseType == TYPE_BLACK_EVENT) {
+#if TARGET_PC
+        if (mTphdCave) {
+            mTphdCaveSaved = true;
+        }
+#endif
+        if (mUseType == TYPE_WHITE_EVENT || mUseType == TYPE_BLACK_EVENT IF_DUSK(|| mTphdCave)) {
             headerTxtSet(0x530);  // Saved.
             mWarning->closeInit();
             ketteiTxtDispAnmInit(1);
@@ -1658,6 +3019,20 @@ void dMenu_save_c::saveEnd() {
     u32 check = mWarning->getStatus();
 
     if (headerTxtChanged == true && ketteiDispAnm == true && check == 1) {
+#if TARGET_PC
+        if (mTphdCave) {
+            // TPHD 0x02a0a780 (mode 6): end status 2 and the warp 0x02a02028 from inside the menu;
+            // dMw (0x02a1a1dc) only goes back to the game for end status 1, so the save screen
+            // stays until the scene change fades out.
+            mEndStatus = 2;
+            mMenuProc = PROC_SAVE_WAIT;
+            if (!mTphdCaveSaved) {
+                mTphdCaveSaved = true;
+            }
+            dusk::tphd::set_los_next_stage();
+            return;
+        }
+#endif
         if (mUseType == TYPE_BLACK_EVENT) {
             mSaveStatus = 4;
             closeSelect2();
@@ -1700,6 +3075,18 @@ void dMenu_save_c::endingDataCheck() {
 }
 
 void dMenu_save_c::retryQuestion0() {
+#if TARGET_PC
+    if (tphdGameOver()) {
+        // TPHD 0x02a0a924: once the game over music ended and the buttons are in, the cursor.
+        const bool moveAnm = yesnoMenuMoveAnm();
+        const bool kettei = ketteiTxtDispAnm();
+        if (Z2GetAudioMgr()->checkBgmIDPlaying(Z2BGM_GAME_OVER) != true && moveAnm && kettei) {
+            yesnoCursorShow();
+            mMenuProc = PROC_RETRY_QUESTION1;
+        }
+        return;
+    }
+#endif
     if (Z2GetAudioMgr()->checkBgmIDPlaying(Z2BGM_GAME_OVER) != true) {
         mYesNoCursor = CURSOR_YES;
         msgTxtSet(0x4BC, false);  // Retry?
@@ -1708,6 +3095,26 @@ void dMenu_save_c::retryQuestion0() {
 }
 
 void dMenu_save_c::retryQuestion1() {
+#if TARGET_PC
+    if (tphdGameOver()) {
+        // TPHD 0x02a0a98c: "Retry" (the no button, cursor 0) restarts, "Title Screen" (the yes
+        // button) goes back to the title without the second question of the GC.
+        if (!errYesNoSelect(0, 1)) {
+            return;
+        }
+        mDoAud_seStart(Z2SE_SY_CURSOR_OK, NULL, 0, 0);
+        if (mYesNoCursor == CURSOR_NO) {
+            mEndStatus = 1;
+            restartInit();
+            mSaveStatus = 3;
+            mMenuProc = PROC_SAVE_WAIT;
+        } else {
+            mWaitTimer = 15;
+            mMenuProc = PROC_GAME_CONTINUE3;
+        }
+        return;
+    }
+#endif
     if (YesNoSelect()) {
         if (mYesNoCursor == CURSOR_YES) {
             mEndStatus = 1;
@@ -1972,7 +3379,7 @@ void dMenu_save_c::saveSelect() {
                 dataSelectAnmSet();
                 mMenuProc = PROC_SAVE_SELECT_MOVE_ANM;
 #if TARGET_PC
-            } else if (dusk::tphd_active() && s_tphdExitPane != NULL) {
+            } else if (dusk::tphd::hd_ui(dusk::tphd::Ui::Save) && s_tphdExitPane != NULL) {
                 // Wii U: below the last log is "Return to Title" (entry 4).
                 mDoAud_seStart(Z2SE_FILE_SELECT_CURSOR, NULL, 0, 0);
                 mLastSelFile = mSelectedFile;
@@ -2810,7 +4217,7 @@ bool dMenu_save_c::yesnoMenuMoveAnm() {
         mpNoYes[0]->getPanePtr()->setAnimation((J2DAnmTransformKey*)NULL);
         mpNoYes[1]->getPanePtr()->setAnimation((J2DAnmTransformKey*)NULL);
 
-        if (mYesNoMoveAnmFrame == 0x833 || mYesNoMoveAnmFrame == 0x8C9 ||
+        if (mYesNoMoveAnmFrame == 0x833 || mYesNoMoveAnmFrame == 0x8C9 IF_DUSK(|| mYesNoMoveAnmFrame == 0x847) ||
             mYesNoMoveAnmFrame == 0xBC1) {
             field_0x9c = 1;
 
@@ -3171,7 +4578,7 @@ void dMenu_save_c::_draw() {
 
 #if TARGET_PC
 void dMenu_save_c::menuSaveWide() {
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Save)) {
         menuSaveRevo();
         return;
     }
@@ -3212,7 +4619,7 @@ void dMenu_save_c::menuSaveWide() {
         mSelIcon->refreshAspectScale(mDoGph_gInf_c::hudAspectScaleUp);
     }
 
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Save)) {
         mSaveSel.Scr->search(MULTI_CHAR('w_sel_03'))->hide();
         mSaveSel.Scr->search(MULTI_CHAR('w_sel_04'))->hide();
         mSaveSel.Scr->search(MULTI_CHAR('w_btn_n'))->hide();
@@ -3298,6 +4705,17 @@ void dMenu_save_c::_draw2() {
 
         if (mDisplayMenu) {
             dComIfGd_set2DOpa(&mSaveSel);
+#if TARGET_PC
+            if (s_tphdHearts.visible) {
+                dComIfGd_set2DOpa(&s_tphdHeartsDlst);
+            }
+            if (s_tphdRecord.visible) {
+                dComIfGd_set2DOpa(&s_tphdRecordDlst);
+            }
+            if (s_tphdRecSession != NULL) {
+                dComIfGd_set2DOpa(&s_tphdRecSessionDlst);
+            }
+#endif
 
             for (int i = 0; i < 3; i++) {
                 mFileInfo[i]->_draw();
@@ -3321,8 +4739,11 @@ void dDlst_MenuSaveExplain_c::draw() {
 
 void dDlst_MenuSave_c::draw() {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Save) && !s_tphdGameOverMode) {
         // The Wii U save select fills its 16:9 box; the window margins around it stay black.
+        // Not in the game over (mode 3): the Wii U draws it on top of the "GAME OVER" screen
+        // (0x0294e8b0 draws dgo_screen_c, then the save menu), whose w_mg_n / w_dmbas0 / w_dmhibi
+        // backgrounds 0x02a05e68 hides.
         dusk::tphd::fillCanvasBox(mDoGph_gInf_c::getMinXF(), mDoGph_gInf_c::getMinYF(), mDoGph_gInf_c::getWidthF(),
                    mDoGph_gInf_c::getHeightF(), JUtility::TColor(0, 0, 0, 255));
     }
@@ -3349,13 +4770,14 @@ void tphdSaveRelease() {
 }  // namespace
 
 void dMenu_save_c::tphdSaveScreenSet() {
+    s_tphdGameOverMode = false;
     s_tphdExitSel = false;
     s_tphdExitConfirm = false;
     s_tphdExitPhase = 0;
     for (int i = 0; i < 5; i++) {
         s_tphdGlow[i] = 0.0f;
     }
-    if (!dusk::tphd_active()) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::Save)) {
         return;
     }
     if (s_tphdExitPane != NULL) {
@@ -3477,7 +4899,7 @@ void dMenu_save_c::menuSaveRevo() {
 }
 
 void dMenu_save_c::tphdSaveUpdate() {
-    if (!dusk::tphd_active()) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::Save)) {
         return;
     }
     const bool selecting = mMenuProc == PROC_SAVE_SELECT || mMenuProc == PROC_SAVE_SELECT_MOVE_ANM;
@@ -3517,14 +4939,21 @@ void dMenu_save_c::tphdSaveUpdate() {
                               mMenuProc == PROC_SELECT_DATA_OPEN_MOVE ||
                               mMenuProc == PROC_YES_NO_CURSOR_MOVE_ANM ||
                               mMenuProc == PROC_SAVE_YES_NO_CANCEL_MOVE;
-        const u16 aMsg = captions ? 0x40C : 0;
-        const u16 bMsg = captions ? 0x3F9 : 0;
+        u16 aMsg = captions ? 0x40C : 0;
+        u16 bMsg = captions ? 0x3F9 : 0;
+        if (s_tphdCapOverride) {
+            aMsg = s_tphdCapA;
+            bMsg = s_tphdCapB;
+        }
+        // Game over: 0x02a05e68 calls 0x02a05890(0) -> 0x02a0575c(0), which empties the B text and
+        // sets the B badge white colour to 0x808080 (greyed), as in the Wii U capture.
+        const bool keepLit = !s_tphdGameOverMode;
         if (aMsg != s_tphdSaveIconA) {
-            dusk::tphd::setRevoButtonText(s_tphdSaveIcon.mpScr, aMsg, true, true);
+            dusk::tphd::setRevoButtonText(s_tphdSaveIcon.mpScr, aMsg, true, keepLit);
             s_tphdSaveIconA = aMsg;
         }
         if (bMsg != s_tphdSaveIconB) {
-            dusk::tphd::setRevoButtonText(s_tphdSaveIcon.mpScr, bMsg, false, true);
+            dusk::tphd::setRevoButtonText(s_tphdSaveIcon.mpScr, bMsg, false, keepLit);
             s_tphdSaveIconB = bMsg;
         }
         dComIfGd_set2DOpaTop(&s_tphdSaveIcon);
@@ -3565,7 +4994,7 @@ static void tphdExitVisible(bool visible, bool tick) {
 //   exit   0.78 0.53 0.07 0.70 0.70   (DAT_10098108 / 1009810c / 10098100)
 //   yes/no 0.98 0.84 0.07 0.70 0.70   (DAT_100980f8 / 100980fc / 10098100)
 static bool tphdCursorOn(dSelect_cursor_c* cur, J2DScreen* scr, int kind, int idx) {
-    if (!dusk::tphd_active() || cur == NULL || scr == NULL || idx < 0) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::Save) || cur == NULL || scr == NULL || idx < 0) {
         return false;
     }
     static const u64 kGlowTag[5] = {MULTI_CHAR('w_go_g00'), MULTI_CHAR('w_go_g01'),
@@ -3612,7 +5041,7 @@ static void tphdExitCursor(dSelect_cursor_c* cur, J2DScreen* scr) {
 // Wii U save select input (0x02a0afb0): down from the last log goes to "Return to Title", up
 // comes back; A there asks the question 0x494 with the yes / no window.
 bool dMenu_save_c::tphdSaveSelect() {
-    if (!dusk::tphd_active()) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::Save)) {
         return false;
     }
     if (s_tphdExitPhase == 1) {

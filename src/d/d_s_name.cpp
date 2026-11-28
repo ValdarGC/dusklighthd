@@ -4,6 +4,7 @@
 */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_s_name.h"
 #include "JSystem/JKernel/JKRExpHeap.h"
@@ -81,7 +82,10 @@ static s32 resLoad(request_of_phase_process_class* i_phase, char DUSK_CONST* i_r
 s32 dScnName_c::create() {
     int phase_state = resLoad(&phase, "fileSel");
     if (phase_state == cPhs_COMPLEATE_e) {
-        mHeap = JKRCreateExpHeap(HEAP_SIZE(0x180000, 0x1C0000), mDoExt_getGameHeap(), false);
+        // TPHD: the Wii U file select (stamp album, amiibo, icon parts, longer texts) does not fit
+        // the GC heap; the game heap has plenty of room on PC.
+        mHeap = JKRCreateExpHeap(HEAP_SIZE(0x180000, 0x1C0000) + DUSK_IF_ELSE(dusk::tphd_active() ? 0x200000 : 0, 0),
+                                 mDoExt_getGameHeap(), false);
         JUT_ASSERT(289, mHeap != NULL);
         JKRHEAP_NAME(mHeap, "File select");
 
@@ -315,7 +319,7 @@ void dScnName_c::FileSelectMainNormal() {
 
 #if TARGET_PC
     // TPHD: "Back" (B) on the quest log list returns to the title screen (Wii U file select).
-    if (dusk::tphd_active() && dFs_c->isTphdBackToTitle() && !fopOvlpM_IsPeek()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) && dFs_c->isTphdBackToTitle() && !fopOvlpM_IsPeek()) {
         dFs_c->clearTphdBackToTitle();
         dComIfG_changeOpeningScene(this, fpcNm_OPENING_SCENE_e);
         mDoAud_bgmStop(30);
@@ -468,6 +472,9 @@ static int dScnName_Delete(dScnName_c* i_this) {
 }
 
 static int dScnName_Create(scene_class* i_this) {
+#if TARGET_PC
+    dusk::tphd::hd_ui_latch();
+#endif
     JKR_NEW_ARGS (i_this) dScnName_c;
     return static_cast<dScnName_c*>(i_this)->create();
 }

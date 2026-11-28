@@ -47,4 +47,8 @@ ResolveStatus resolve(const char* name, void** outAddr, HookSymbolFlags* outFlag
 // when known. False when no manifest is loaded.
 bool has_inline_sites(const void* addr, const char** outName = nullptr);
 
+// Name of the code symbol at exactly this address (the "Class::member" display name when the
+// manifest has one), or nullptr. Valid for the process lifetime.
+const char* name_at(const void* addr);
+
 }  // namespace dusk::mods::manifest

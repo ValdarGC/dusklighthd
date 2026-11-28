@@ -827,6 +827,23 @@ void open_folder_picker() noexcept {
         &folder_dialog_callback);
 }
 
+void open_amiibo_folder_picker() noexcept {
+    // TPHD amiibo: folder with the user's amiibo .bin dumps and key_retail.bin (no restart needed,
+    // the folder is read each time the game asks for an amiibo).
+    borealis::file_select::open_folder(
+        {
+            .parentWindow = aurora::window::get_sdl_window(),
+            .defaultLocation = getSettings().backend.amiiboPath.getValue(),
+        },
+        [](borealis::file_select::Result result) {
+            if (result.status != borealis::file_select::Status::Selected || result.locations.empty()) {
+                return;
+            }
+            getSettings().backend.amiiboPath.setValue(result.locations.front());
+            config::save();
+        });
+}
+
 bool is_restart_pending() noexcept {
     const auto& state = prelaunch_state();
     if (!state.activeDiscPath.empty() && state.configuredDiscPath != state.activeDiscPath) {

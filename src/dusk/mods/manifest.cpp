@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 
+#include <mutex>
 #include "manifest.hpp"
 
 #include <algorithm>
@@ -408,6 +409,41 @@ bool has_inline_sites(const void* addr, const char** outName) {
         *outName = s_state.strings + it->second;
     }
     return true;
+}
+
+const char* name_at(const void* addr) {
+    if (!s_state.loaded) {
+        return nullptr;
+    }
+    // (rva, nameOff) of the code symbols, display names first for a same rva; built on first use.
+    static std::vector<std::pair<uint64_t, uint32_t>> s_byRva;
+    static std::once_flag s_once;
+    std::call_once(s_once, [] {
+        for (uint32_t i = 0; i < s_state.entryCount; ++i) {
+            const Entry& e = s_state.entries[i];
+            if ((e.flags & kFlagCode) != 0 && e.nameOff < s_state.stringsLen) {
+                s_byRva.emplace_back(e.rva, e.nameOff);
+            }
+        }
+        std::sort(s_byRva.begin(), s_byRva.end(), [](const auto& a, const auto& b) {
+            if (a.first != b.first) {
+                return a.first < b.first;
+            }
+            // a name with "::" and no '?' (display) before the mangled one
+            const char* na = s_state.strings + a.second;
+            const char* nb = s_state.strings + b.second;
+            const bool da = std::strstr(na, "::") != nullptr && na[0] != '?';
+            const bool db = std::strstr(nb, "::") != nullptr && nb[0] != '?';
+            return da && !db;
+        });
+    });
+    const auto rva = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(addr) - s_state.imageBase);
+    const auto it = std::lower_bound(s_byRva.begin(), s_byRva.end(), std::pair<uint64_t, uint32_t>{rva, 0},
+        [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (it == s_byRva.end() || it->first != rva) {
+        return nullptr;
+    }
+    return s_state.strings + it->second;
 }
 
 }  // namespace dusk::mods::manifest

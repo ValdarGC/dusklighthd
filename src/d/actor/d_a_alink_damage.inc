@@ -162,6 +162,8 @@ f32 daAlink_c::damageMagnification(BOOL i_checkZoraMag, int param_1) {
     }
 
     base_mag *= dusk::getSettings().game.damageMultiplier;
+    // TPHD 0x0201a064: the base rate goes through 0x02905130 (Ganondorf amiibo: x2).
+    base_mag = dusk::tphd::amiibo::ganondorf_damage(base_mag);
     #endif
 
     if (checkWolf() && !checkCargoCarry() && param_1 == 0) {
@@ -178,6 +180,12 @@ f32 daAlink_c::damageMagnification(BOOL i_checkZoraMag, int param_1) {
 int daAlink_c::setDamagePoint(int i_dmgAmount, BOOL i_checkZoraMag, BOOL i_setDmgTimer, int param_3) {
     if (i_dmgAmount <= 0) {
         dComIfGp_setItemLifeCount(-i_dmgAmount, 0);
+#if TARGET_PC
+        // TPHD 0x0201a290: the Cave of Shadows damage counter (+0x20) takes the amount as is.
+        if (dusk::tphd::LosState* los = dusk::tphd::los_state()) {
+            los->damage += (s16)i_dmgAmount;
+        }
+#endif
         return 0;
     }
 
@@ -212,6 +220,11 @@ int daAlink_c::setDamagePoint(int i_dmgAmount, BOOL i_checkZoraMag, BOOL i_setDm
         }
 #endif
         dComIfGp_setItemLifeCount(-i_dmgAmount, 0);
+#if TARGET_PC
+        if (dusk::tphd::LosState* los = dusk::tphd::los_state()) {
+            los->damage += (s16)i_dmgAmount;
+        }
+#endif
     }
 
 #if TARGET_PC
@@ -827,6 +840,9 @@ BOOL daAlink_c::checkDamageAction() {
 }
 
 int daAlink_c::procDamageInit(dCcD_GObjInf* i_tgObj, BOOL param_1) {
+#if TARGET_PC
+    dusk::tphd::los_combo_damage();  // TPHD 0x02029af4 / 0x020beec8 -> 0x02029830
+#endif
     BOOL isFreezePlayer;
 
     if (!param_1 && (i_tgObj == NULL || (i_tgObj->GetTgHitGObj() != NULL && i_tgObj->GetTgHitGObj()->GetAtMtrl() == dCcD_MTRL_ICE))) {
@@ -965,6 +981,9 @@ int daAlink_c::procDamage() {
 
 int daAlink_c::procCoLargeDamageInit(int i_type, BOOL i_isLargeDmg, s16 param_2, s16 param_3,
                                      dCcD_GObjInf* i_hitObj, int param_5) {
+#if TARGET_PC
+    dusk::tphd::los_combo_damage();  // TPHD 0x02029af4 / 0x020beec8 -> 0x02029830
+#endif
     u32 is_rein_ride = checkReinRide();
 
     if (!commonProcInitNotSameProc(PROC_LARGE_DAMAGE)) {

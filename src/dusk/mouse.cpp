@@ -11,6 +11,7 @@
 #include <imgui.h>
 
 #include <chrono>
+#include <cmath>
 
 namespace dusk::mouse {
 namespace {
@@ -24,6 +25,11 @@ float s_aim_pitch_rad = 0.0f;
 float s_camera_yaw_rad = 0.0f;
 float s_camera_pitch_rad = 0.0f;
 Clock::time_point s_last_cursor_motion = Clock::now();
+// Menu pointer: the cursor is shown in a menu only once the mouse moved after the menu opened.
+constexpr float kMenuCursorMotionThreshold = 2.0f;
+bool s_menu_was_active = false;
+bool s_menu_cursor_shown = false;
+float s_menu_motion = 0.0f;
 
 void reset_deltas() {
     s_aim_yaw_rad = s_aim_pitch_rad = 0.0f;
@@ -144,7 +150,7 @@ bool should_show_cursor(bool captured) {
         return true;
     }
     if (menu_pointer::enabled() && menu_pointer::active()) {
-        return true;
+        return s_menu_cursor_shown;
     }
     if (mouse_input_enabled()) {
         return false;
@@ -152,7 +158,20 @@ bool should_show_cursor(bool captured) {
     return !cursor_idle();
 }
 
+void update_menu_cursor_state() {
+    const bool menu = menu_pointer::enabled() && menu_pointer::active();
+    if (menu && !s_menu_was_active) {
+        s_menu_motion = 0.0f;
+        s_menu_cursor_shown = false;
+    }
+    if (menu && s_menu_motion >= kMenuCursorMotionThreshold) {
+        s_menu_cursor_shown = true;
+    }
+    s_menu_was_active = menu;
+}
+
 void update_cursor_visibility(SDL_Window* window, bool captured) {
+    update_menu_cursor_state();
     if (window == nullptr || !is_window_focused(window)) {
         return;
     }
@@ -200,6 +219,7 @@ void handle_event(const SDL_Event& event) noexcept {
     switch (event.type) {
     case SDL_EVENT_MOUSE_MOTION:
         s_last_cursor_motion = Clock::now();
+        s_menu_motion += std::abs(event.motion.xrel) + std::abs(event.motion.yrel);
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         on_focus_lost();

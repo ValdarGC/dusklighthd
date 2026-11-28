@@ -29,6 +29,17 @@ std::optional<std::vector<u8>*> try_load_hd_archive(std::string_view gcPath);
 // pointers the game will actually use.
 void register_mounted_hd_archive(s32 entryNum, void* arcBytes, size_t arcSize);
 
+// Size of the texture drawn for a texture header (the Wii U surface registered on its pixels;
+// the header itself may be the GC one of a hybrid archive), or the header's own size.
+// Path of the GC disc image (set when it is opened): the hybrid / text archives read the GC
+// files under the HD overlay from it.
+void set_gc_disc_path(const char* i_path);
+// The mods changed their texture replacements: the GC textures of hybrid archives they now replace
+// drop their HD texture (and get it back when no longer replaced).
+void recheck_gc_texture_overrides();
+u16 hd_timg_width(const void* timg);
+u16 hd_timg_height(const void* timg);
+
 // Called after JKRArchive copies a resource (BTI item icon, BMD/BDL item
 // model, etc.) into caller-owned memory. pp
 void register_copied_hd_resource(s32 entryNum, std::string_view resourceName, void* buffer,
@@ -60,6 +71,8 @@ const std::filesystem::path& hd_content_path();
 
 // Mod overlay files. Aurora has a single DVD overlay, so the TPHD layer registers the HD arcs
 // and these together; a mod file wins over the HD file with the same path. `fileName` is copied.
+// Rebuilds the DVD overlay (a screen switched between its GC and Wii U layout, HdUi.hpp).
+void refresh_hd_overlay();
 void set_mod_overlay_files(std::span<const AuroraOverlayFile> files, const AuroraOverlayCallbacks* callbacks);
 
 }

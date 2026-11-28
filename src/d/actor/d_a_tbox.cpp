@@ -11,6 +11,9 @@
 #include "Z2AudioLib/Z2Instances.h"
 #include <cmath>
 #include <cstring>
+#if TARGET_PC
+#include "dusk/tphd/LosTable.hpp"
+#endif
 
 static const f32 l_cull_size_box[6] = { -150.0f, -10.0f, -150.0f, 150.0f, 300.0f, 100.0f };
 
@@ -903,6 +906,15 @@ int daTbox_c::demoProc() {
         if (field_0x758) {
             dComIfGp_evmng_cutEnd(mStaffId);
         } else {
+#if TARGET_PC
+            // TPHD 0x028b8e84: Wolf Link opening a chest that is not small in the Cave of
+            // Shadows: the lid runs on its own frame counter, not on Link's animation.
+            if (field_0x97e != 0 && getShapeType() != SHAPE_SMALL &&
+                daPy_getPlayerActorClass()->checkNowWolf() && dusk::tphd::los_state() != NULL)
+            {
+                mpAnm->setFrame((f32)field_0x97e);
+            } else
+#endif
             if (field_0x97e != 0) {
                 mpAnm->setFrame(daPy_getPlayerActorClass()->getBaseAnimeFrame());
             }
@@ -1426,7 +1438,8 @@ int daTbox_c::actionOpenWait() {
         dComIfGp_event_onEventFlag(4);
 
         if (getShapeType() != SHAPE_SMALL && player->checkNowWolf() &&
-                                             !midna->checkMetamorphoseEnable()) {
+                                             !midna->checkMetamorphoseEnable()
+                                             IF_DUSK(&& dusk::tphd::los_state() == NULL)) {
             setAction(&daTbox_c::actionNotOpenDemo);
             mStaffId = dComIfGp_evmng_getMyStaffId(l_staff_name, NULL, 0);
             demoProc();
@@ -1441,7 +1454,10 @@ int daTbox_c::actionOpenWait() {
         }
     } else if (boxCheck()) {
         eventInfo.onCondition(4);
-        if (getShapeType() == SHAPE_SMALL) {
+        if (getShapeType() == SHAPE_SMALL
+            // TPHD 0x028ba058: in the Cave of Shadows Wolf Link opens every chest with the
+            // simple event (and never gets the "can't open" one).
+            IF_DUSK(|| (dusk::tphd::los_state() != NULL && player->checkNowWolf()))) {
             eventInfo.setEventName("DEFAULT_TREASURE_SIMPLE");
         } else if (player->checkNowWolf() && !midna->checkMetamorphoseEnable()) {
             eventInfo.setEventName("DEFAULT_TREASURE_NOTOPEN");

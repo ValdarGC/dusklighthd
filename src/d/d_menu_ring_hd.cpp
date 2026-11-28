@@ -14,6 +14,7 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #if TARGET_PC
 
@@ -310,7 +311,7 @@ void dMenu_Ring_c::hdCreate() {
     mHdCursor = 0;
     mHdEmpty = false;
     std::memset(mHdCellSlot, 0xFF, sizeof(mHdCellSlot));
-    if (!dusk::tphd_active() || g_tphdRingRevoArchive == NULL) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::Ring) || g_tphdRingRevoArchive == NULL) {
         return;
     }
     // The wheel's own heap is sized for the GC wheel only; the Wii U screen (~200 panes and

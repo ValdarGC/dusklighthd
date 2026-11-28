@@ -33,8 +33,15 @@ void ImGuiMenuTools::ShowTphdTextures() {
     }
 
     const auto progress = tphd::hd_texture_export_progress();
-    const auto root = tphd::hd_texture_export_root();
 
+    static char s_name[64] = "tphd";
+    ImGui::BeginDisabled(progress.running);
+    ImGui::SetNextItemWidth(220.0f);
+    if (ImGui::InputText("Mod name (export folder)", s_name, sizeof(s_name))) {
+        tphd::set_hd_texture_export_name(s_name);
+    }
+    ImGui::EndDisabled();
+    const auto root = tphd::hd_texture_export_root();
     ImGui::TextWrapped("Exports the Wii U textures to:");
     ImGui::TextWrapped("%s", borealis::io::fs_path_to_string(root).c_str());
     std::error_code ec;
@@ -112,9 +119,11 @@ void ImGuiMenuTools::ShowTphdTextures() {
     }
 
     ImGui::Separator();
-    ImGui::TextWrapped("Texture packs: copy edited tphd_*.dds / .png files (any subfolder) into "
-                       "texture_replacements in the data folder. They replace the HD texture with the "
-                       "same hash and are loaded when the area is entered again.");
+    ImGui::TextWrapped("Texture packs: copy edited tphd_*.dds / .png files into texture_replacements "
+                       "in the data folder. They replace the HD texture with the same hash and are loaded "
+                       "when the area is entered again. A subfolder named after a mod (its id or name) "
+                       "only applies while that mod is active, over that mod's own textures; other "
+                       "subfolders always apply.");
     if (ImGui::Button("Reload texture packs")) {
         texture_replacements::reload();
     }

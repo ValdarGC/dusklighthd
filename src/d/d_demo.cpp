@@ -15,6 +15,10 @@
 
 #if TARGET_PC
 #include "dusk/ui/ui.hpp"
+#if TARGET_PC
+#include "d/d_msg_flow.h"
+#include "dusk/tphd/LosTable.hpp"
+#endif
 
 namespace {
 static int sJaiSkip = -1;
@@ -78,6 +82,13 @@ public:
 
     virtual ~jstudio_tAdaptor_message();
     virtual void adaptor_do_MESSAGE(JStudio::data::TEOperationData, const void*, u32);
+#if TARGET_PC
+    virtual void adaptor_do_update(u32);
+
+    // TPHD (adaptor +0x10 / +0x5c): message flow started by the STB in the Cave of Shadows.
+    dMsgFlow_c mLosFlow;
+    s32 mLosFlowId = -1;
+#endif
 };
 
 class jstudio_tCreateObject_message : public JStudio::TCreateObject {
@@ -97,6 +108,19 @@ void jstudio_tAdaptor_message::adaptor_do_MESSAGE(JStudio::data::TEOperationData
         JUT_ASSERT(107, pContent!=NULL);
         JUT_ASSERT(108, uSize==4);
         u32 content = *(BE(u32)*)pContent;
+#if TARGET_PC
+        // TPHD 0x02911f9c: in the Cave of Shadows a value with the top bit set is a message flow
+        // (r00_in.stb: 0x80000460 -> flow 0x460, the strange voice), not a message index.
+        if ((content & 0x80000000) != 0 && dusk::tphd::los_state() != NULL) {
+            mLosFlowId = (s32)(content & 0x7FFFFFFF);
+            if (mLosFlowId == 0) {
+                break;
+            }
+            mLosFlow.init(NULL, mLosFlowId, 0, NULL);
+            mLosFlow.doFlow(NULL, NULL, 0);
+            break;
+        }
+#endif
         dMsgObject_setDemoMessage(content);
         break;
     }
@@ -110,6 +134,27 @@ void jstudio_tAdaptor_message::adaptor_do_MESSAGE(JStudio::data::TEOperationData
 #endif
     }
 }
+
+#if TARGET_PC
+// TPHD 0x02911f10: runs the flow every frame until it ends.
+void jstudio_tAdaptor_message::adaptor_do_update(u32 param_0) {
+    JStudio::TAdaptor_message::adaptor_do_update(param_0);
+    if (mLosFlowId < 0) {
+        return;
+    }
+    if (mLosFlowId < 1) {
+        // DAT_1011d564 + 0x38: suspend counter of the demo control.
+        mLosFlowId = -1;
+        if (dDemo_c::getControl() != NULL) {
+            dDemo_c::getControl()->suspend(-1);
+        }
+        return;
+    }
+    if (mLosFlow.doFlow(NULL, NULL, 0) != 0) {
+        mLosFlowId = -1;
+    }
+}
+#endif
 
 jstudio_tCreateObject_message::~jstudio_tCreateObject_message() {}
 

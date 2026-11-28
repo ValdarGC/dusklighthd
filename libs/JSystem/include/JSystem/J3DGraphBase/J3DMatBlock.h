@@ -1803,13 +1803,14 @@ public:
     virtual void setDither(u8 const*) {}
     virtual void setDither(u8) {}
     virtual u8 getDither() const { return 0; }
-#ifdef DUSK_TPHD
-    virtual void setPolygonOffset(const PolygonOffset&) {}
-    virtual PolygonOffset* getPolygonOffset() { return NULL; }
-#endif
     virtual u32 getFogOffset() const { return 0; }
     virtual void setFogOffset(u32) {}
     virtual ~J3DPEBlock() {}
+#ifdef DUSK_TPHD
+    // After the slots of the other builds (code mods call this vtable).
+    virtual void setPolygonOffset(const PolygonOffset&) {}
+    virtual PolygonOffset* getPolygonOffset() { return NULL; }
+#endif
 };
 
 /**
@@ -1986,10 +1987,10 @@ public:
     /* 0x38 */ J3DZMode mZMode;
     /* 0x3A */ u8 mZCompLoc;
     /* 0x3B */ u8 mDither;
-#ifdef DUSK_TPHD
-    PolygonOffset mPolygonOffset;
-#endif
     /* 0x3C */ u32 mFogOffset;
+#ifdef DUSK_TPHD
+    PolygonOffset mPolygonOffset;  // after the members of the other builds
+#endif
 };  // Size: 0x40
 
 #endif /* J3DMATBLOCK_H */

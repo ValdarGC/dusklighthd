@@ -3,6 +3,9 @@
  * 
 */
 
+#if TARGET_PC
+#include "dusk/tphd/Amiibo.hpp"
+#endif
 #include "d/dolzel_rel.h" // IWYU pragma: keep
 
 #include "d/actor/d_a_e_yd.h"
@@ -551,7 +554,7 @@ static void e_yd_attack(e_yd_class* i_this) {
         pitch = 0;
         if (daPy_getPlayerActorClass()->getDkCaught()) {
             if (i_this->field_0x69c[0] == 30) {
-                dComIfGp_setItemLifeCount(-1.0f, 0);
+                dComIfGp_setItemLifeCount(DUSK_IF_ELSE(dusk::tphd::amiibo::ganondorf_damage(-1.0f), -1.0f), 0);  // TPHD: 0x02905130
             }
             commonXyz1 = player->current.pos - enemy->home.pos;
             s16 yaw = cM_atan2s(commonXyz1.x, commonXyz1.z);

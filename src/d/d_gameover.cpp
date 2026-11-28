@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_gameover.h"
 #include "JSystem/J2DGraph/J2DScreen.h"
@@ -16,6 +17,8 @@
 
 #if TARGET_PC
 #include "dusk/game_clock.h"
+#include "dusk/tphd/Amiibo.hpp"
+#include "dusk/settings.h"
 #include "helpers/gx_helper.h"
 #endif
 
@@ -141,6 +144,10 @@ int dGameover_c::_create() {
         if (dMeter2Info_getGameOverType() == 0) {
             mDoGph_gInf_c::setFadeColor(*(JUtility::TColor*)&g_blackColor);
             dComIfGs_addDeathCount();
+#if TARGET_PC
+            // TPHD 0x0294eec0: the Ganondorf amiibo effect ends with the game over.
+            dusk::tphd::amiibo::set_ganondorf(false);
+#endif
         }
 
         dRes_info_c* resInfo = dComIfG_getObjectResInfo("Gover");
@@ -408,6 +415,16 @@ dDlst_GameOverScrnDraw_c::dDlst_GameOverScrnDraw_c(JKRArchive* i_archive) {
     char string[64];
     dMeter2Info_getString(0x381, string, NULL);
     gold_tbox->setString(string);
+#if TARGET_PC
+    // TPHD 0x0294eb88: the Wii U blo has the shadow line gold_01 under gold_00; both get the sub
+    // font and message 0x381.
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::GameOver)) {
+        if (J2DTextBox* shadow = (J2DTextBox*)mpScreen->search(MULTI_CHAR('gold_01'))) {
+            shadow->setFont(mDoExt_getSubFont());
+            shadow->setString(string);
+        }
+    }
+#endif
 
     mpLight = JKR_NEW dMsgScrnLight_c(6, 0xFF);
     field_0x10 = 0.0f;
@@ -471,7 +488,8 @@ void dDlst_GameOverScrnDraw_c::draw() {
 
         static f32 offset[8] = {-138.0f, -96.0f, -56.0f, -18.0f, 42.0f, 75.0f, 110.0f, 143.0f};
 
-        for (int i = 0; i < 8; i++) {
+        // TPHD 0x0294f800: the Wii U draw has no letter lights (the light is created, never drawn).
+        for (int i = 0; i < DUSK_IF_ELSE(dusk::tphd::hd_ui(dusk::tphd::Ui::GameOver) ? 0 : 8, 8); i++) {
             mpLight->draw(&field_0x10, offset[i] + (FB_WIDTH / 2.0f), (FB_HEIGHT / 2), l_HIO.mScale, l_HIO.mScale,
                           l_HIO.mAlpha, l_HIO.mAnimSpeed, img_black, img_white);
         }

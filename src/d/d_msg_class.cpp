@@ -1,6 +1,8 @@
 #include "d/dolzel.h" // IWYU pragma: keep
 
 #include "d/d_msg_class.h"
+#include <memory>
+#include <unordered_map>
 #include <cstdio>
 #include <cstring>
 #include "d/d_meter2_info.h"
@@ -4744,6 +4746,18 @@ s16 jmessage_string_tRenderingProcessor::getLineCountNowPage() {
     return rv;
 }
 
+#if TARGET_PC
+jmessage_string_tRenderingProcessor::TphdString& jmessage_string_tRenderingProcessor::tphdString() {
+    static std::unordered_map<const void*, std::unique_ptr<TphdString>> s_strings;
+    auto& p = s_strings[this];
+    if (!p) {
+        p = std::make_unique<TphdString>();
+        p->buf[0] = 0;
+    }
+    return *p;
+}
+#endif
+
 void jmessage_string_tRenderingProcessor::do_reset() {
     field_0x44 = 0.0f;
     field_0x3c = 0.0f;
@@ -4752,7 +4766,7 @@ void jmessage_string_tRenderingProcessor::do_reset() {
     field_0x4c = 0.0f;
     field_0x50 = 0.0f;
     
-    field_0x54[0] = 0;
+    DUSK_IF_ELSE(tphdString().buf, field_0x54)[0] = 0;
     field_0x254[0] = 0;
     field_0x454[0] = 0;
     field_0x54e = 0;
@@ -4770,7 +4784,7 @@ void jmessage_string_tRenderingProcessor::do_begin(void const* pEntry, char cons
 
 void jmessage_string_tRenderingProcessor::do_end() {
     if (mpReference->getPanePtr() != NULL) {
-        SAFE_STRCPY(mpReference->getPanePtr()->getStringPtr(), field_0x54);
+        SAFE_STRCPY(mpReference->getPanePtr()->getStringPtr(), DUSK_IF_ELSE(tphdString().buf, field_0x54));
     }
 
     if (mpReference->getRubyPanePtr() != NULL) {
@@ -5412,14 +5426,14 @@ void jmessage_string_tRenderingProcessor::do_strcat(char* i_str) {
         if (mpReference->getPanePtr() != NULL) {
             const s32 alloc = mpReference->getPanePtr()->getStringAllocByte();
             if (alloc > limit) {
-                limit = alloc < (s32)ARRAY_SIZE(field_0x54) ? alloc : (s32)ARRAY_SIZE(field_0x54);
+                limit = alloc < (s32)ARRAY_SIZE(DUSK_IF_ELSE(tphdString().buf, field_0x54)) ? alloc : (s32)ARRAY_SIZE(DUSK_IF_ELSE(tphdString().buf, field_0x54));
             }
         }
         if (field_0x54e < limit) {
 #else
-        if (field_0x54e < ARRAY_SIZE(field_0x54)) {
+        if (field_0x54e < ARRAY_SIZE(DUSK_IF_ELSE(tphdString().buf, field_0x54))) {
 #endif
-            SAFE_STRCAT(field_0x54, i_str);
+            SAFE_STRCAT(DUSK_IF_ELSE(tphdString().buf, field_0x54), i_str);
         } else {
             JUT_WARN(7531, "%s", "Message Alloc Byte Over!!");
         }

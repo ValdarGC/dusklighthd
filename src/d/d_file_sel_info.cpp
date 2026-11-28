@@ -4,6 +4,7 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_file_sel_info.h"
 #include "JSystem/J2DGraph/J2DScreen.h"
@@ -86,7 +87,7 @@ void tphdSetLocation(J2DScreen* i_scr, dSv_save_c* i_savedata) {
         return;
     }
     J2DTextBox* tb = static_cast<J2DTextBox*>(p);
-    if (i_savedata == NULL || !dusk::tphd_active()) {
+    if (i_savedata == NULL || !dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         SAFE_STRCPY(tb->getStringPtr(), "");
         return;
     }
@@ -385,7 +386,7 @@ static u64 const heart_tags[] = {
 
 void dFile_info_c::fileSelectWide() {
     // TPHD Exclusions
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         mFileInfo.Scr->search(MULTI_CHAR('t_w_01'))->hide();
 
         for (int i = 0; i < 20; i++) {

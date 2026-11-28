@@ -1,10 +1,15 @@
-#include "d/dolzel_rel.h" // IWYU pragma: keep
+#include "d/dolzel_rel.h"
+#include <cmath> // IWYU pragma: keep
 
 #include "d/actor/d_a_tag_wljump.h"
 #include "d/d_path.h"
 #include "f_pc/f_pc_name.h"
 #include "d/actor/d_a_player.h"
 #include "d/actor/d_a_midna.h"
+#if TARGET_PC
+#include "dusk/logging.h"
+#include "dusk/tphd/LosTable.hpp"
+#endif
 
 int daTagWljump_c::create() {
     fopAcM_ct(this, daTagWljump_c);
@@ -118,6 +123,25 @@ int daTagWljump_c::execute() {
         }
     }
 
+#if TARGET_PC
+    // Cave of Shadows diagnostic (R14 Midna jump): once per second while Link is near point 0.
+    if (dusk::tphd::los_state() != NULL && field_0x5c4 != NULL) {
+        static int s_logTimer = 0;
+        const dPnt* p0 = &field_0x5c4->m_points[0];
+        const f32 d2 = player->current.pos.abs2(p0->m_position);
+        if (d2 < 600.0f * 600.0f && ++s_logTimer >= 30) {
+            s_logTimer = 0;
+            DuskLog.debug("LOS Wljump d={:.0f} r={} wolf={} firstMidna={} tired={} sw={:#x} 56c={} 572={} "
+                         "568={} evRun={} orderOK={} talk={} fly={} lockJump={} wolfNoPos={}",
+                         std::sqrt(d2), p0->mArg1 * 10, player->checkNowWolf(),
+                         daPy_py_c::checkFirstMidnaDemo(), midna->checkMidnaTired(), field_0x571,
+                         field_0x56c, field_0x572, field_0x568, dComIfGp_event_runCheck(),
+                         dComIfGp_getEvent()->isOrderOK(),
+                         player->eventInfo.chkCondition(dEvtCnd_CANTALK_e), player->checkPlayerFly(),
+                         player->checkWolfTagLockJump(), midna->checkWolfNoPos());
+        }
+    }
+#endif
     if (!player->checkNowWolf() || !daPy_py_c::checkFirstMidnaDemo() || midna->checkMidnaTired()) {
         return 1;
     } 

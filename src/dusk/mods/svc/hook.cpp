@@ -1,3 +1,6 @@
+#if DUSK_TPHD
+#include "dusk/tphd/HdUi.hpp"
+#endif
 #include "registry.hpp"
 
 #include "dusk/mods/loader/loader.hpp"
@@ -415,6 +418,12 @@ ModResult hook_install(ModContext* context, void* fnAddr, void* trampolineFn, vo
         return reject_undeclared(context, fnAddr);
     }
     const auto key = reinterpret_cast<uintptr_t>(fnAddr);
+#if DUSK_TPHD
+    // TPHD: a hooked screen falls back to its GC layout (dusk/tphd/HdUi.hpp).
+    if (const char* name = manifest::name_at(fnAddr)) {
+        dusk::tphd::hd_ui_note_hook(name, mod_id_from_context(context));
+    }
+#endif
     if (const auto it = s_installed.find(key); it != s_installed.end()) {
         auto& entry = it->second;
         // hook_add_pre + hook_add_post on the same target share one g_orig per mod.
@@ -887,6 +896,9 @@ void* resolve_member_record(const unsigned char* pmf, size_t pmfSize, const char
 
 void hook_remove_mod(LoadedMod& mod) {
     ModContext* context = mod.context.get();
+#if DUSK_TPHD
+    dusk::tphd::hd_ui_forget_mod(mod_id_from_context(context));
+#endif
     s_declaredTargets.erase(context);
 
     for (auto it = s_registry.begin(); it != s_registry.end();) {

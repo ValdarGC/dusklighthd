@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_letter.h"
 #include "JSystem/J2DGraph/J2DGrafContext.h"
@@ -837,7 +838,7 @@ void dMenu_Letter_c::init() {
 
 int dMenu_Letter_c::_open() {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Letter)) {
         // RPX 0x029ef4f4: mounts letresR.arc, builds the screen and is open at once.
         if (mpMount == NULL && mpArchive == NULL) {
             mpMount = mDoDvdThd_mountArchive_c::create("/res/LayoutRevo/letresR.arc", 0, NULL);

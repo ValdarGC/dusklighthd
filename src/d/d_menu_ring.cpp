@@ -5,6 +5,8 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdAssetLayer.hpp"
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_ring.h"
 #include "JSystem/J2DGraph/J2DOrthoGraph.h"
@@ -307,10 +309,10 @@ dMenu_Ring_c::dMenu_Ring_c(JKRExpHeap* i_heap, STControl* i_stick, CSTControl* i
             dMeter2Info_setItemColor(item, mpItemTex[i][0], mpItemTex[i][1], mpItemTex[i][2], NULL);
             u8 texScale = dItem_data::getTexScale(item);
             f32 fVar1 = (texScale / 100.0f);
-            f32 fVar2 = (mpItemBuf[i][0]->width / 48.0f);
+            f32 fVar2 = (DUSK_IF_ELSE(dusk::tphd::hd_timg_width(mpItemBuf[i][0]), mpItemBuf[i][0]->width) / 48.0f);
             fVar1 = fVar2 * fVar1;
             mItemSlotParam1[i] = fVar1;
-            mItemSlotParam2[i] = (mpItemBuf[i][0]->height / 48.0f * (texScale / 100.0f));
+            mItemSlotParam2[i] = (DUSK_IF_ELSE(dusk::tphd::hd_timg_height(mpItemBuf[i][0]), mpItemBuf[i][0]->height) / 48.0f * (texScale / 100.0f));
         }
     }
     mpScreen->search(MULTI_CHAR('r_btn_n'))->hide();
@@ -730,7 +732,7 @@ void dMenu_Ring_c::_draw() {
     J2DGrafContext* grafPort = dComIfGp_getCurrentGrafPort();
     grafPort->setup2D();
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Ring)) {
         // Wii U button prompts (Y/X/L/R/stick) instead of the GC ones.
         JKRArchive* ringArc = dComIfGp_getRingResArchive();
         dusk::tphd::hdApplyButtonArt(mpScreen, ringArc, dusk::tphd::kHdRingButtonRules,
@@ -860,7 +862,7 @@ bool dMenu_Ring_c::isMoveEnd() {
     if (mStatus == STATUS_WAIT && mOldStatus != STATUS_EXPLAIN_FORCE && mOldStatus != STATUS_EXPLAIN) {
 #if TARGET_PC
         // TPHD: the item screen closes with START (the button that opens it) or B.
-        const bool openBtn = dusk::tphd_active() ? dMw_START_TRIGGER() != 0
+        const bool openBtn = dusk::tphd::hd_ui(dusk::tphd::Ui::Ring) ? dMw_START_TRIGGER() != 0
                                                  : (dMw_UP_TRIGGER() || dMw_DOWN_TRIGGER());
         if (openBtn || dMw_B_TRIGGER() ||
 #else
@@ -1982,9 +1984,9 @@ void dMenu_Ring_c::setSelectItem(int i_idx, u8 i_itemNo) {
             -1);
         texScale = dItem_data::getTexScale(i_itemNo) / 100.0f;
     }
-    field_0x548[i_idx] = mpSelectItemTexBuf[i_idx][field_0x6be[i_idx]][0]->width / 48.0f * texScale;
+    field_0x548[i_idx] = DUSK_IF_ELSE(dusk::tphd::hd_timg_width(mpSelectItemTexBuf[i_idx][field_0x6be[i_idx]][0]), mpSelectItemTexBuf[i_idx][field_0x6be[i_idx]][0]->width) / 48.0f * texScale;
     field_0x558[i_idx] =
-        mpSelectItemTexBuf[i_idx][field_0x6be[i_idx]][0]->height / 48.0f * texScale;
+        DUSK_IF_ELSE(dusk::tphd::hd_timg_height(mpSelectItemTexBuf[i_idx][field_0x6be[i_idx]][0]), mpSelectItemTexBuf[i_idx][field_0x6be[i_idx]][0]->height) / 48.0f * texScale;
 }
 
 #if TARGET_PC

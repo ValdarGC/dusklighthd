@@ -4,6 +4,7 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_meter_button.h"
 #include "JSystem/J2DGraph/J2DGrafContext.h"
@@ -628,7 +629,7 @@ void dMeterButton_c::draw() {
 #if TARGET_PC
                     // Wii U dMeter_drawEmpButtonHIO_c ctor (RPX 0x02a4ed18): the outer colours of
                     // the button flash are white (255,255,255,0), not the GC greens.
-                    const bool hd_white = dusk::tphd_active();
+                    const bool hd_white = dusk::tphd::hd_ui(dusk::tphd::Ui::Hud);
                     const JUtility::TColor front_outer =
                         hd_white ? JUtility::TColor(255, 255, 255, 0) : g_drawHIO.mEmpButton.mPikariFrontOuter;
                     const JUtility::TColor back_outer =
@@ -1238,7 +1239,7 @@ void dMeterButton_c::screenInitButton() {
     OS_REPORT("load zelda_game_image_button_info.blo");
 
 #if TARGET_PC
-    s_btnRevo = dusk::tphd_active() && g_tphdButtonRevoArchive != NULL;
+    s_btnRevo = dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) && g_tphdButtonRevoArchive != NULL;
     if (s_btnRevo) {
         btnApplyRevoHio();
     }

@@ -4568,9 +4568,10 @@ public:
     bool checkAimContext();
     bool checkAimInputContext();
 
-    f32 mLosStickValue;
-
     bool mIsRollstab = false;
+
+    // TPHD members after the ones of the other builds (code mods use their offsets).
+    f32 mLosStickValue;
 
     J3DModel* mpGhostKanteraModel = nullptr;
     J3DModel* mpGhostKanteraFlameModel = nullptr;

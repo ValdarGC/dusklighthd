@@ -43,6 +43,47 @@
 #include <imgui.h>
 #endif
 
+#if TARGET_PC
+namespace {
+// TPHD dCamera_c +0x9b0, per camera body (see d_camera.h).
+struct TphdAttentionOffset {
+    const dCamera_c* camera;
+    f32 y;
+};
+TphdAttentionOffset s_tphdAttentionOffset[4];
+}  // namespace
+
+void dCam_tphdSetAttentionOffsetY(dCamera_c* i_camera, f32 i_offsetY) {
+    TphdAttentionOffset* freeSlot = NULL;
+    for (TphdAttentionOffset& slot : s_tphdAttentionOffset) {
+        if (slot.camera == i_camera) {
+            slot.y = i_offsetY;
+            return;
+        }
+        if (freeSlot == NULL && slot.camera == NULL) {
+            freeSlot = &slot;
+        }
+    }
+    if (i_offsetY == 0.0f) {
+        return;
+    }
+    if (freeSlot == NULL) {
+        freeSlot = &s_tphdAttentionOffset[0];
+    }
+    freeSlot->camera = i_camera;
+    freeSlot->y = i_offsetY;
+}
+
+f32 dCam_tphdAttentionOffsetY(const dCamera_c* i_camera) {
+    for (const TphdAttentionOffset& slot : s_tphdAttentionOffset) {
+        if (slot.camera == i_camera) {
+            return slot.y;
+        }
+    }
+    return 0.0f;
+}
+#endif
+
 namespace {
 
 static f32 limitf(f32 value, f32 min, f32 max) {
@@ -256,6 +297,10 @@ inline static f32 playerMaxSpeed() {
 }  // namespace
 
 dCamera_c::dCamera_c(camera_class* i_camera) : mCamParam(0) {
+#if TARGET_PC
+    // TPHD +0x9b0 starts at 0: the camera process memory is cleared (sBs_ClearArea).
+    dCam_tphdSetAttentionOffsetY(this, 0.0f);
+#endif
     initialize(i_camera, get_player_actor(i_camera), get_camera_id(i_camera),
                get_controller_id(i_camera));
 }
@@ -325,7 +370,7 @@ static int Stage;
 // TPHD "Aim: 3rd Person" option (RPX FUN_028d9eb8: save config +0xa bit 4). The Wii U camera
 // reads it in nextMode, nextType, Run, bumpCheck and subjectCamera.
 static bool camAimThirdPerson() {
-    return dusk::getSettings().game.aimThirdPerson.getValue();
+    return dusk::tphd_aim_third_person();
 }
 #endif
 
@@ -643,6 +688,9 @@ void dCamera_c::initialize(camera_class* i_camera, fopAc_ac_c* i_player, u32 i_c
     mMidnaRidingAndVisible = player->checkMidnaRide() && !midna->checkNoDraw();
     mLastBumpCase = 0;
     field_0x95c = cXyz::Zero;
+#if TARGET_PC
+    dCam_tphdSetAttentionOffsetY(this, 0.0f);  // TPHD 0x028e314c
+#endif
     f32 unusedFloat1 = 0.2f;
     f32 unusedFloat2 = 0.0f;
 }
@@ -11376,6 +11424,9 @@ int dCamera_c::Reset(cXyz i_center, cXyz i_eye) {
 }
 
 int dCamera_c::Reset() {
+#if TARGET_PC
+    dCam_tphdSetAttentionOffsetY(this, 0.0f);  // TPHD 0x028fe00c
+#endif
     mViewCache.mCenter = mCenter;
     mViewCache.mEye = mEye;
     mViewCache.mFovy = mFovy;

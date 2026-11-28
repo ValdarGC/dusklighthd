@@ -1,3 +1,4 @@
+#include "m_Do/m_Do_controller_pad.h"
 #include "dusk/settings.h"
 
 #include "dusk/config.hpp"
@@ -186,6 +187,7 @@ UserSettings g_userSettings = {
 #if DUSK_TPHD
         .hdContentPath {"backend.hdContentPath", ""},
         .tphdEnabled {"backend.tphdEnabled", true},
+        .amiiboPath {"backend.amiiboPath", ""},
 #endif
         .graphicsBackend {"backend.graphicsBackend", "auto"},
         .skipPreLaunchUI {"backend.skipPreLaunchUI", false},
@@ -319,6 +321,10 @@ static bool tphd_enabled_at_launch() {
 
 std::filesystem::path tphd_content_path() {
     return tphd_enabled_at_launch() ? tphd_configured_content_path() : std::filesystem::path{};
+}
+
+bool tphd_lockon_held() {
+    return mDoCPd_c::getHoldLockL(PAD_1) != 0;
 }
 
 bool tphd_active() {
@@ -499,6 +505,7 @@ void registerSettings() {
 #if DUSK_TPHD
     Register(g_userSettings.backend.hdContentPath);
     Register(g_userSettings.backend.tphdEnabled);
+    Register(g_userSettings.backend.amiiboPath);
 #endif
     Register(g_userSettings.backend.graphicsBackend);
     Register(g_userSettings.backend.skipPreLaunchUI);

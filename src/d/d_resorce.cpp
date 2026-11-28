@@ -1055,7 +1055,7 @@ int dRes_control_c::setObjectRes(char const* i_arcName, void* i_archiveRes, u32 
     // HD hook for second JKRMemArchive constructor (see below)    
     const std::string hdPath = fmt::format("/res/Object/{}.arc", i_arcName);
     if (auto hd = dusk::tphd::try_load_hd_archive(hdPath)) {
-        DuskLog.info("[TPHD] setObjectRes redirect: {} -> HD ({} bytes)",
+        DuskLog.debug("[TPHD] setObjectRes redirect: {} -> HD ({} bytes)",
                      i_arcName, (*hd)->size());
         i_archiveRes = const_cast<u8*>((*hd)->data());
         i_bufferSize = static_cast<u32>((*hd)->size());

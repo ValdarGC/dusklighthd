@@ -163,12 +163,27 @@ void daAlink_c::changeArrowType() {
 
     if (arrowChangeTrigger()) {
         if (mEquipItem == dItemNo_HAWK_ARROW_e) {
+#if TARGET_PC
+            // RPX 0x0203b5f8 (changeArrowType): sync aim angles when toggling Hawkeye in 3rd person.
+            if (dusk::tphd_aim_third_person()) {
+                // Wii U +0x580 / +0x594 (daPy fields 4 bytes further than GC): mNoResetFlg3 bit 2,
+                // mEndResetFlg2 bit 4.
+                onNoResetFlg3(daPy_FLG3(0x2));
+                onEndResetFlg2(static_cast<daPy_ERFLG2>(0x4));
+            }
+#endif
             if (dComIfGp_checkPlayerStatus0(0, 0x200000)) {
                 dComIfGp_clearPlayerStatus0(0, 0x200000);
                 seStartSystem(Z2SE_AL_HAWK_EYE_PUTOFF);
             } else {
                 dComIfGp_setPlayerStatus0(0, 0x200000);
                 seStartSystem(Z2SE_AL_HAWK_EYE_PUTON);
+#if TARGET_PC
+                if (dusk::tphd_aim_third_person()) {
+                    field_0x310c = shape_angle.y + mBodyAngle.y;
+                    field_0x310a = mBodyAngle.x;
+                }
+#endif
             }
         } else {
             if (field_0x301e == 1) {
@@ -571,6 +586,47 @@ int daAlink_c::procBowSubjectInit() {
 
 int daAlink_c::procBowSubject() {
     setDoStatus(BUTTON_STATUS_BACK);
+#if TARGET_PC
+    if (dusk::tphd_active()) {
+        // (not tied to the 3rd person aim option: the Wii U proc always runs this)
+        // RPX 0x020a7a70 (procBowSubject): strafe animation and torso/leg yaw split while aiming.
+        field_0x2fe4 = shape_angle.y;
+        // On magnetic surfaces the move angle follows the camera direction in the boots frame.
+        s16 magneAngle = 0;
+        if (checkMagneBootsOn()) {
+            // Wii U: camera (field_0x317c) lookat center - eye.
+            cXyz dir = dCam_getBody()->Center() - dCam_getBody()->Eye();
+            mDoMtx_multVecSR(mMagneBootInvMtx, &dir, &dir);
+            magneAngle = dir.atan2sX_Z();
+            mMoveAngle = mStickAngle + magneAngle;
+        }
+        if (!checkNextAction(0)) {
+            if (!checkZeroSpeedF()) {
+                offModeFlg(1);
+                setBlendAtnMoveAnime(-1.0f);
+            } else {
+                onModeFlg(1);
+                if (field_0x2f98 != 3) {
+                    field_0x2f98 = 3;
+                }
+                current.angle.y = shape_angle.y - 0x4000;
+                if (field_0x2f8c != 0) {
+                    setSingleAnimeBaseSpeed(ANM_ATN_WAIT_RIGHT, 0.0f,
+                                            mpHIO->mItem.mBow.m.mStartInterpolation);
+                }
+            }
+            shape_angle.y += mBodyAngle.y;
+            if (setBodyAngleToCamera()) {
+                setBowSight();
+            }
+            s16 aim_angle = shape_angle.y;
+            const s16 base = (!checkMagneBootsOn() || dusk::tphd_lockon_held()) ? field_0x310c : magneAngle;
+            shape_angle.y = base;
+            mBodyAngle.y = aim_angle - base;
+        }
+        return 1;
+    }
+#endif
     if (!checkNextAction(0) && setBodyAngleToCamera()) {
         setBowSight();
     }

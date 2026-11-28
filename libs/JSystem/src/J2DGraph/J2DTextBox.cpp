@@ -6,6 +6,10 @@
 #include "JSystem/JUtility/JUTResFont.h"
 #include "JSystem/JUtility/JUTResource.h"
 #include <cstring>
+#if DUSK_TPHD
+#include "dusk/settings.h"
+#include "JSystem/JKernel/JKRHeap.h"
+#endif
 
 J2DTextBox::J2DTextBox()
     : mFont(NULL), mCharColor(), mGradientColor(), mStringPtr(NULL), mWhiteColor(), mBlackColor() {
@@ -357,6 +361,18 @@ s32 J2DTextBox::setString(s16 length, char const* string, ...) {
         }
         stringLen = len + 1;
     }
+
+#if DUSK_TPHD
+    // TPHD: the Wii U texts are longer than the GC ones (colour tags, Pro Controller icons), and
+    // the GC screens size their buffers for the GC texts. Short buffers get 0x200 bytes when the
+    // heap can spare it (64 KB stay free: some screens, e.g. the file select, have little room).
+    else if (dusk::tphd_active() && stringLen < 0x200) {
+        JKRHeap* heap = JKRGetCurrentHeap();
+        if (heap != NULL && heap->getFreeSize() > 0x10000 + 0x200) {
+            stringLen = 0x200;
+        }
+    }
+#endif
 
     mStringLength = 0;
 

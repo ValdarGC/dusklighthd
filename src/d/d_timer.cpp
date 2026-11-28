@@ -25,6 +25,7 @@
 
 #if TARGET_PC
 #include "dusk/interp/user_interface.h"
+#include "dusk/tphd/LosTable.hpp"
 #include "dusk/version.hpp"
 
 #include <absl/container/flat_hash_map.h>
@@ -114,6 +115,12 @@ int dTimer_c::_create() {
         case 5:
             mp_tm_scrn->setTimerTrans(0.0f, 145.0f);
             break;
+#if TARGET_PC
+        case 0xb:
+            // RPX 0x02ac81e0: Cave of Shadows hidden timer sits offscreen at Y = -220.0f.
+            mp_tm_scrn->setTimerTrans(0.0f, -220.0f);
+            break;
+#endif
         }
     } else {
         m_timer_mode = appen->timer_mode;
@@ -176,6 +183,24 @@ int dTimer_c::_create() {
     field_0x160 = 0;
 
     OS_REPORT("\n\n\nm_se_idx = %d\n\n\n", m_se_idx);
+#if TARGET_PC
+    if (m_timer_mode == 0xb && dusk::tphd::los_state() != nullptr) {
+        dusk::tphd::LosState* los = dusk::tphd::los_state();
+        if (los->startTime != 0) {
+            // RPX 0x02ac81e0: restore running Cave of Shadows timer across room changes.
+            start(0xb, -1);
+            field_0x16A = 0;
+            field_0x16B = 0;
+            field_0x168 = 0;
+            m_mode = 4;
+            m_start_time = los->startTime;
+            mp_tm_scrn->setTimerTrans(0.0f, -220.0f);
+        } else {
+            start(0xb);
+            mp_tm_scrn->setTimerTrans(0.0f, -220.0f);
+        }
+    }
+#endif
     return cPhs_COMPLEATE_e;
 }
 
@@ -244,6 +269,19 @@ int dTimer_c::_execute() {
                 }
 #endif
             }
+#if TARGET_PC
+            else if (m_timer_mode == 0xb) {
+                // RPX 0x02ac61d4: keep mode 0xb offscreen at Y = -220.0f (step 20.0f).
+                f32 pos_y = mp_tm_scrn->getTimerTransY();
+                if (pos_y > -220.0f) {
+                    pos_y -= 20.0f;
+                    if (pos_y < -220.0f) {
+                        pos_y = -220.0f;
+                    }
+                    mp_tm_scrn->setTimerTrans(0.0f, pos_y);
+                }
+            }
+#endif
             break;
         default:
             m_time = field_0x120;
@@ -289,7 +327,7 @@ int dTimer_c::_execute() {
     }
 
     if (m_timer_mode == 2 || m_timer_mode == 7 || m_timer_mode == 3 || m_timer_mode == 4 ||
-        m_timer_mode == 5 || m_timer_mode == 0)
+        m_timer_mode == 5 || m_timer_mode == 0 IF_DUSK(|| m_timer_mode == 0xb))
     {
         mp_tm_scrn->setTimer(getTimeMs());
     } else {
@@ -310,6 +348,12 @@ static f32 dummyLiteralOrder2() {
 }
 
 int dTimer_c::_draw() {
+#if TARGET_PC
+    // RPX 0x02ac61d4 / 0x02ac81e0: Cave of Shadows timer (mode 0xb) is hidden.
+    if (m_timer_mode == 0xb) {
+        return 1;
+    }
+#endif
     if (dComIfGp_isPauseFlag() || dMsgObject_isTalkNowCheck()) {
 #if TARGET_PC
         if (m_mode == 8 && dusk::game_clock::is_presentation_frame()) {
@@ -325,6 +369,12 @@ int dTimer_c::_draw() {
 
 int dTimer_c::_delete() {
     if (mp_heap != NULL) {
+#if TARGET_PC
+        if (m_timer_mode == 0xb && dusk::tphd::los_state() != nullptr) {
+            // RPX 0x02ac696c: persist effective start time (m_start_time + paused ticks) across rooms.
+            dusk::tphd::los_state()->startTime = m_start_time + field_0x138;
+        }
+#endif
         JKRHeap* prev_heap = mDoExt_setCurrentHeap(mp_heap);
         mp_heap->getTotalFreeSize();
 
@@ -1682,6 +1732,13 @@ fpc_ProcID dTimer_createTimer(s32 i_mode, u32 i_limitMs, u8 i_type, u8 param_3, 
 }
 
 s32 dTimer_createStockTimer() {
+#if TARGET_PC
+    if (dusk::tphd::los_state() != nullptr) {
+        // RPX 0x02ac89e8: Cave of Shadows hidden count-up timer (mode 0xb, limit 60,000,000 ms).
+        return fopMsgM_Timer_create(fpcNm_TIMER_e, 0xb, 60000000, 0, 0, 221.0f, 439.0f, 32.0f,
+                                    419.0f, NULL);
+    }
+#endif
     if (dComIfG_getTimerMode() != -1) {
         if ((dComIfG_getTimerMode() == 3 || dComIfG_getTimerMode() == 4) &&
             strcmp(dComIfGp_getStartStageName(), "F_SP115"))

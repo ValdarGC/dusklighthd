@@ -1,6 +1,7 @@
 #include "d/dolzel.h" // IWYU pragma: keep
 
 #include "d/d_msg_flow.h"
+#include "d/d_demo.h"
 #include "d/actor/d_a_alink.h"
 #include "d/d_com_static.h"
 #include "d/d_item.h"
@@ -9,6 +10,7 @@
 #include "d/d_meter2_info.h"
 #include "f_op/f_op_msg_mng.h"
 #include "m_Do/m_Do_graphic.h"
+#include "m_Do/m_Do_Reset.h"
 #include "d/actor/d_a_midna.h"
 #include "d/actor/d_a_myna.h"
 #include "d/actor/d_a_obj_ss_base.h"
@@ -17,6 +19,7 @@
 
 #if TARGET_PC
 #include "dusk/mods/svc/flow.hpp"
+#include "dusk/tphd/Amiibo.hpp"
 
 namespace {
 
@@ -195,7 +198,7 @@ int dMsgFlow_c::checkOpenDoor(fopAc_ac_c* i_speaker_p, int* param_2) {
             if (branch_node->query_idx >= dusk::flow::kCustomQueryMin) {
                 query_ret = dusk::flow::dispatch_query(branch_node->query_idx, i_speaker_p,
                     branch_node->param, branch_node->result_count, FLOW_QUERY_PHASE_PROBE, nodeIdx);
-            } else if (branch_node->query_idx < FLOW_QUERY_BUILTIN_COUNT) {
+            } else if (branch_node->query_idx < dusk::flow::kEngineQueryCount) {
                 query_ret =
                     (this->*mQueryList[branch_node->query_idx])(branch_node, i_speaker_p, 0);
             } else {
@@ -817,7 +820,7 @@ int dMsgFlow_c::branchNodeProc(fopAc_ac_c* i_speaker_p, fopAc_ac_c** i_talkPartn
     if (node->query_idx >= dusk::flow::kCustomQueryMin) {
         proc_status = dusk::flow::dispatch_query(node->query_idx, i_speaker_p, node->param,
             node->result_count, FLOW_QUERY_PHASE_EXECUTE, mNodeIdx);
-    } else if (node->query_idx < FLOW_QUERY_BUILTIN_COUNT) {
+    } else if (node->query_idx < dusk::flow::kEngineQueryCount) {
         proc_status = (this->*mQueryList[node->query_idx])(node, i_speaker_p, 1);
     } else {
         setNodeIndex(0xffff, i_talkPartners);
@@ -851,7 +854,7 @@ int dMsgFlow_c::eventNodeProc(fopAc_ac_c* i_speaker_p, fopAc_ac_c** i_talkPartne
     int proc_status = 1;
     if (node->event_idx >= dusk::flow::kCustomEventMin) {
         dusk::flow::dispatch_event(node->event_idx, i_speaker_p, node->params);
-    } else if (node->event_idx < FLOW_EVENT_BUILTIN_COUNT) {
+    } else if (node->event_idx < dusk::flow::kEngineEventCount) {
         proc_status = (this->*mEventList[node->event_idx])(node, i_speaker_p);
     } else {
         setNodeIndex(0xffff, i_talkPartners);
@@ -918,6 +921,13 @@ int dMsgFlow_c::eventNodeProc(fopAc_ac_c* i_speaker_p, fopAc_ac_c** i_talkPartne
         }
 
         return 0;
+#if TARGET_PC
+    case 44:
+        if (proc_status == 0) {
+            return 0;
+        }
+        break;
+#endif
     case 21:
     case 32:
     case 33:
@@ -2085,7 +2095,12 @@ int dMsgFlow_c::event004(mesg_flow_node_event* i_flowNode_p, fopAc_ac_c* i_speak
 
 int dMsgFlow_c::event005(mesg_flow_node_event* i_flowNode_p, fopAc_ac_c* i_speaker_p) {
     f32 prm0 = getParam(i_flowNode_p->params);
+#if TARGET_PC
+    // TPHD 0x02a6493c: the loss goes through 0x02905130 (Ganondorf amiibo: x2).
+    dComIfGp_setItemLifeCount(dusk::tphd::amiibo::ganondorf_damage((f32)-prm0), 0);
+#else
     dComIfGp_setItemLifeCount((f32)-prm0, 0);
+#endif
 
     // "Heart Decrease"
     OS_REPORT("\x1B[44;32mハ−ト減　　　　　　　　　　　　　　\x1B[m|:");
@@ -2866,9 +2881,20 @@ u16 dMsgFlow_c::query054(mesg_flow_node_branch* i_flowNode_p, fopAc_ac_c* i_spea
     return 1;
 }
 
+// TPHD flow query 54 (0x02a64650): which Cave of Shadows section the voice at the entrance
+// offers. 1 = first section not cleared yet, 2 = second section unlocked (first cleared + first
+// Mirror shard), 3 = third section unlocked, 0 = nothing new.
 u16 dMsgFlow_c::query055(mesg_flow_node_branch* i_flowNode_p, fopAc_ac_c* i_speaker_p, int param_2) {
-    // stub
-    return 1;
+    if (!dComIfGs_isEventBit(0x7001)) {
+        return 1;
+    }
+    if (dComIfGs_isEventBit(0x5420) && !dComIfGs_isEventBit(0x7002)) {
+        return 2;
+    }
+    if (!dComIfGs_isEventBit(0x7002) || !dComIfGs_isEventBit(0x7101) || dComIfGs_isEventBit(0x7004)) {
+        return 0;
+    }
+    return 3;
 }
 
 int dMsgFlow_c::event043(mesg_flow_node_event* i_flowNode_p, fopAc_ac_c* i_speaker_p) {
@@ -2876,19 +2902,40 @@ int dMsgFlow_c::event043(mesg_flow_node_event* i_flowNode_p, fopAc_ac_c* i_speak
     return 1;
 }
 
+// TPHD flow event 44 (0x02a65c84): Midna's "Leave for now" in the Cave of Shadows ("Are you sure
+// you want to go back?" -> Yes). Nothing is saved: the warp sounds play, the node is held for 16
+// frames (+0x38 counter, the event returns 0) and then gameover status 3 + reset (DAT_1014b696 = 3,
+// *DAT_1012b5dc = 1, as dGameover's "quit"), so the game continues from the file saved before
+// entering.
 int dMsgFlow_c::event044(mesg_flow_node_event* i_flowNode_p, fopAc_ac_c* i_speaker_p) {
-    // stub
-    // runs when choosing to "withdraw" from cave of shadows
-
-    daAlink_c* player = daAlink_getAlinkActorClass();
-    player->seStartOnlyReverb(Z2SE_WOLF_WARP_OUT);
-
-    JUTGamePad::C3ButtonReset::sResetSwitchPushing = true;
-    return 1;
+    if (mTimer == 0) {
+        Z2GetAudioMgr()->seStart(Z2SE_MDN_WARP_IN_TATE, NULL, 0, 0, 1.0f, 1.0f, -1.0f, -1.0f, 0);
+        Z2GetAudioMgr()->seStart(Z2SE_WOLF_WARP_OUT, NULL, 0, 0, 1.0f, 1.0f, -1.0f, -1.0f, 0);
+        mTimer = 0x10;
+        return 0;
+    }
+    if (mTimer != 2) {
+        if ((u32)(mTimer - 3) < 0xF) {
+            mTimer--;
+        }
+        return 0;
+    }
+    dComIfGp_setGameoverStatus(3);
+    dComIfGp_offPauseFlag();
+    mDoRst::onReset();
+    mTimer = 1;
+    return 0;
 }
 
+// TPHD flow event 45 (0x02a65f74): adds the parameter to the suspend counter of the demo control
+// (DAT_1011d564 + 0x38). Flow 0x460 (the voice of the Cave of Shadows, started by r00_in.stb) uses
+// -1 when there is no message to show, so the demo that suspended itself goes on.
 int dMsgFlow_c::event045(mesg_flow_node_event* i_flowNode_p, fopAc_ac_c* i_speaker_p) {
-    // stub
+    const int prm = getParam(i_flowNode_p->params);
+    if (dDemo_c::getControl() != NULL) {
+        dDemo_c::getControl()->suspend(prm);
+    }
+    mTimer = 0;
     return 1;
 }
 #endif

@@ -8,7 +8,7 @@
 
 #define TPHD_SERVICE_ID DUSKLIGHT_SERVICE_ID_PREFIX "tphd"
 #define TPHD_SERVICE_MAJOR 1u
-#define TPHD_SERVICE_MINOR 0u
+#define TPHD_SERVICE_MINOR 1u
 
 /*
  * TPHD mode: the game runs with the Wii U (Twilight Princess HD) content folder, its HD textures
@@ -87,6 +87,18 @@ typedef struct TphdService {
      * use keep their replacement until their archive is loaded again.
      */
     ModResult (*reload_texture_packs)(ModContext* ctx);
+
+    /*
+     * Since v1.1: marks this mod as TPHD UI-aware so its hooks on HUD/menu classes keep the Wii U
+     * (Revo) layouts instead of triggering automatic GC layout fallback.
+     */
+    ModResult (*set_ui_aware)(ModContext* ctx, bool aware);
+
+    /*
+     * Since v1.1: returns true if TPHD mode is active and the given UI screen (0..15, matching
+     * dusk::tphd::Ui) is currently using the Wii U layout rather than the GC fallback layout.
+     */
+    bool (*is_screen_hd)(ModContext* ctx, int ui_screen);
 } TphdService;
 
 MOD_DECLARE_SERVICE(TphdService, svc_tphd, TPHD_SERVICE_ID, TPHD_SERVICE_MAJOR, TPHD_SERVICE_MINOR);

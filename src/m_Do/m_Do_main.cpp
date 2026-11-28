@@ -100,6 +100,7 @@
 
 #include "dusk/settings.h"
 #include "dusk/tphd/HdAssetLayer.hpp"
+#include "d/d_amiibo.h"
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
@@ -304,6 +305,7 @@ void main01(void) {
                     dusk::gyro::read(dusk::game_clock::kSimPeriod);
                     dusk::processGameCombos();
                     fapGm_Execute();
+                    dAmiiboSession_c::tickSound();
                     dusk::processCameraCommands();
                     mDoAud_Execute();
                     dusk::game_clock::commit_sim_tick();
@@ -328,6 +330,7 @@ void main01(void) {
             // EXECUTE GAME LOGIC & RENDER
             // This calls mDoGph_Painter -> JFWDisplay -> GX Functions
             fapGm_Execute();
+            dAmiiboSession_c::tickSound();
             dusk::processCameraCommands();
 
             mDoAud_Execute();
@@ -808,6 +811,9 @@ int game_main(int argc, char* argv[]) {
         {
             DuskLog.info("Loading DVD image from command line: {}", dvdPath);
             dvd_opened = aurora_dvd_open(dvdPath.c_str());
+#if DUSK_TPHD
+            if (dvd_opened) dusk::tphd::set_gc_disc_path(dvdPath.c_str());
+#endif
             if (!dvd_opened) {
                 DuskLog.warn("Failed to open DVD image from command line: {}, opening prelaunch UI",
                     dvdPath);
@@ -904,6 +910,9 @@ int game_main(int argc, char* argv[]) {
         if (!aurora_dvd_open(dvdPath.c_str())) {
             DuskLog.fatal("Failed to open DVD image: {}", dvdPath);
         }
+#if DUSK_TPHD
+        dusk::tphd::set_gc_disc_path(dvdPath.c_str());
+#endif
 
         dusk::IsGameLaunched = true;
     }

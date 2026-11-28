@@ -4,6 +4,7 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_msg_scrn_3select.h"
 #include "JSystem/J2DGraph/J2DAnmLoader.h"
@@ -107,7 +108,7 @@ dMsgScrn3Select_c::dMsgScrn3Select_c() {
     // the owning heap).
     JKRHeap* hdOldHeap = NULL;
     bool hdNew = false;
-    if (dusk::tphd_active() && g_tphdMsgRes0RevoArchive != NULL) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Message) && g_tphdMsgRes0RevoArchive != NULL) {
         hdOldHeap = mDoExt_getJ2dHeap()->becomeCurrentHeap();
     }
 #endif
@@ -122,7 +123,7 @@ dMsgScrn3Select_c::dMsgScrn3Select_c() {
     const char* bck = "zelda_window_3menu.bck";
     const char* bpk = "zelda_window_3menu.bpk";
     const char* btk = "zelda_window_3menu.btk";
-    if (dusk::tphd_active() && g_tphdMsgRes0RevoArchive != NULL &&
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Message) && g_tphdMsgRes0RevoArchive != NULL &&
         JKRGetNameResource("zelda_window_3menu_revo.blo", g_tphdMsgRes0RevoArchive) != NULL)
     {
         hdNew = true;

@@ -23,6 +23,7 @@
 #include "dusk/interp/frame_interpolation.h"
 #include "dusk/interp/user_interface.h"
 #include "dusk/version.hpp"
+#include "dusk/tphd/Amiibo.hpp"
 #endif
 
 class daTit_HIO_c : public JORReflexible {
@@ -137,6 +138,10 @@ int daTitle_c::create() {
     if (phase_state != cPhs_COMPLEATE_e) {
         return phase_state;
     }
+#if TARGET_PC
+    // TPHD 0x028bd9f0: the Ganondorf amiibo effect ends on the title screen.
+    dusk::tphd::amiibo::set_ganondorf(false);
+#endif
 
     if (!fopAcM_entrySolidHeap(this, createHeapCallBack, 0x4000)) {
         return cPhs_ERROR_e;

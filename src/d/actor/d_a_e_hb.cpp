@@ -3,6 +3,9 @@
  * 
 */
 
+#if TARGET_PC
+#include "dusk/tphd/Amiibo.hpp"
+#endif
 #include "d/dolzel_rel.h" // IWYU pragma: keep
 
 #include "d/actor/d_a_e_hb.h"
@@ -583,7 +586,7 @@ static void e_hb_attack(e_hb_class* i_this) {
 
         if (daPy_getPlayerActorClass()->getDkCaught()) {
             if (i_this->timers[0] == 30) {
-                dComIfGp_setItemLifeCount(-1.0f, 0);
+                dComIfGp_setItemLifeCount(DUSK_IF_ELSE(dusk::tphd::amiibo::ganondorf_damage(-1.0f), -1.0f), 0);  // TPHD: 0x02905130
             }
 
             sp78 = player->current.pos - actor->home.pos;

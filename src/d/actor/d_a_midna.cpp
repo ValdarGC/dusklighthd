@@ -1270,6 +1270,13 @@ void daMidna_c::checkMidnaPosState() {
         }
         onStateFlg0(FLG0_WOLF_NO_POS);
         pos = &mTagWaitPos;
+#if TARGET_PC
+        // TPHD 0x02478908: once the Cave of Shadows portal released her, Midna flies to Link
+        // (same speed) and drops the tag wait when she reaches him (see the chase below).
+        if ((mStateFlg1 & FLG1_TPHD_TAG_RELEASE) != 0) {
+            pos = &link->current.pos;
+        }
+#endif
         field_0x8d4 = 30.0f;
         offStateFlg0(FLG0_UNK_20);
     } else if (link->checkMidnaWolfDeadAnime()) {
@@ -1445,11 +1452,21 @@ void daMidna_c::checkMidnaPosState() {
             mPrevShapeAngleY = shape_angle.y;
             onEndResetStateFlg0(ERFLG0_UNK_100);
         } else if (cLib_chasePos(&current.pos, *pos, field_0x8d4)) {
+#if TARGET_PC
+            // TPHD 0x02478908: released by the Cave of Shadows portal -> drop the tag wait.
+            if ((mStateFlg1 & FLG1_TPHD_TAG_RELEASE) != 0) {
+                offStateFlg0((daMidna_FLG0)(FLG0_NO_HAIR_LEAD | FLG0_PORTAL_OBJ_CALL |
+                                            FLG0_TAG_WAIT | FLG0_UNK_200));
+                mStateFlg1 &= ~FLG1_TPHD_TAG_RELEASE;
+            } else
+#endif
+            {
             if (!checkStateFlg0(FLG0_UNK_200)) {
                 mPlayerAngleY = fopAcM_searchPlayerAngleY(this);
             }
             
             onStateFlg0(FLG0_UNK_200);
+            }
         } else {
             cXyz start(current.pos.x, current.pos.y + 100.0f, current.pos.z);
             cXyz end = current.pos * 2.0f - old.pos;

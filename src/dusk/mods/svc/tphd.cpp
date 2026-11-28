@@ -9,6 +9,7 @@
 #include "dusk/tphd/HdAssetLayer.hpp"
 #include "dusk/tphd/HdSubscreen.hpp"
 #include "dusk/tphd/HdTextureExport.hpp"
+#include "dusk/tphd/HdUi.hpp"
 
 #include <borealis/io.hpp>
 #include <cstring>
@@ -120,6 +121,22 @@ ModResult tphd_reload_texture_packs(ModContext*) {
     return MOD_OK;
 }
 
+ModResult tphd_set_ui_aware(ModContext* ctx, bool aware) {
+    auto* mod = mod_from_context(ctx);
+    if (mod == nullptr) {
+        return MOD_INVALID_ARGUMENT;
+    }
+    dusk::tphd::hd_ui_set_mod_ui_aware(mod->metadata.id, aware);
+    return MOD_OK;
+}
+
+bool tphd_is_screen_hd(ModContext*, int uiScreen) {
+    if (uiScreen < 0 || uiScreen >= static_cast<int>(dusk::tphd::Ui::Count)) {
+        return false;
+    }
+    return dusk::tphd::hd_ui(static_cast<dusk::tphd::Ui>(uiScreen));
+}
+
 constexpr TphdService s_tphdService{
     .header = SERVICE_HEADER(TphdService, TPHD_SERVICE_MAJOR, TPHD_SERVICE_MINOR),
     .is_active = tphd_is_active,
@@ -131,6 +148,8 @@ constexpr TphdService s_tphdService{
     .apply_n43 = tphd_apply_n43,
     .draw_revo_screen = tphd_draw_revo_screen,
     .reload_texture_packs = tphd_reload_texture_packs,
+    .set_ui_aware = tphd_set_ui_aware,
+    .is_screen_hd = tphd_is_screen_hd,
 };
 
 }  // namespace

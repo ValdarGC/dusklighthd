@@ -130,6 +130,11 @@ struct DebugFlyCam {
 };
 #endif
 
+#if TARGET_PC
+class dCamera_c;
+f32 dCam_tphdAttentionOffsetY(const dCamera_c* i_camera);
+#endif
+
 class dCamera_c {
 public:
     class dCamInfo_c {
@@ -950,7 +955,17 @@ public:
     bool hintTalkEvCamera();
     bool bspTransEvCamera();
     bool portalWarpEvCamera();
+#if TARGET_PC
+    // TPHD: the camera adds its +0x9b0 height (dCam_tphdAttentionOffsetY) to every attention
+    // position it reads (~90 inlined sites in the RPX camera, 0x028d824c..0x028fdbf4).
+    cXyz attentionPos(fopAc_ac_c* i_this) {
+        cXyz pos = i_this->attention_info.position;
+        pos.y += dCam_tphdAttentionOffsetY(this);
+        return pos;
+    }
+#else
     cXyz attentionPos(fopAc_ac_c* i_this) { return i_this->attention_info.position; }
+#endif
     cSAngle directionOf(fopAc_ac_c* i_this) { return i_this->shape_angle.y; }
     cXyz positionOf(fopAc_ac_c* i_this) { return i_this->current.pos; }
     cXyz eyePos(fopAc_ac_c* i_this) { return i_this->eyePos; }
@@ -1403,5 +1418,13 @@ camera_class* dCam_getCamera();
 s16 dCam_getControledAngleY(camera_class* param_0);
 s16 dCam_getAngleX(camera_class* i_cam);
 s16 dCam_getAngleY(camera_class* i_cam);
+
+#if TARGET_PC
+// TPHD dCamera_c +0x9b0 (kept in side storage: the upstream class layout stays unchanged).
+// Height the camera adds to every attention position it reads (attentionPos()).
+// 0 after create, initialize and Reset(); the Cave of Shadows boss warp sets 85 (0x026d3b4c).
+void dCam_tphdSetAttentionOffsetY(dCamera_c* i_camera, f32 i_offsetY);
+f32 dCam_tphdAttentionOffsetY(const dCamera_c* i_camera);
+#endif
 
 #endif /* D_D_CAMERA_H */

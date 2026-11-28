@@ -4,6 +4,8 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdAssetLayer.hpp"
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_item_explain.h"
 #include "JSystem/J2DGraph/J2DTextBox.h"
@@ -188,7 +190,7 @@ dMenu_ItemExplain_c::dMenu_ItemExplain_c(JKRExpHeap* i_heap, JKRArchive* i_archi
         // Wii U ctor 0x029eae80: digits at the icon's bottom edge (GC: 3 units higher).
         mpItemNumTex[i]->move(i * 16.0f + (mpInfoIcon->getPosX() + mpInfoIcon->getSizeX() * 0.5f),
                               mpInfoIcon->getPosY() + mpInfoIcon->getSizeY() -
-                                  DUSK_IF_ELSE(dusk::tphd_active() ? 0.0f : 3.0f, 3.0f));
+                                  DUSK_IF_ELSE(dusk::tphd::hd_ui(dusk::tphd::Ui::ItemExplain) ? 0.0f : 3.0f, 3.0f));
         mpItemNumTex[i]->resize(16.0f, 16.0f);
     }
 
@@ -364,7 +366,7 @@ void dMenu_ItemExplain_c::draw(J2DOrthoGraph* i_graph) {
         // TPHD: the ammo digits are drawn by hand at the Wii U spot (icon centre + (16 * i, 15)
         // in the icon's parent space, below the scaled icon's centre, over its bottom-right part).
         bool hdNum[3] = {false, false, false};
-        const bool hdDigits = dusk::tphd_active();
+        const bool hdDigits = dusk::tphd::hd_ui(dusk::tphd::Ui::ItemExplain);
         if (hdDigits) {
             for (int i = 0; i < 3; i++) {
                 hdNum[i] = mpItemNumTex[i]->isVisible();
@@ -420,7 +422,7 @@ void dMenu_ItemExplain_c::drawKantera() {
     if (field_0xe1 == 0x48) {
 #if TARGET_PC
         // Wii U drawKantera 0x029ec568: (-57, +43) for the itmInfResR layout.
-        const bool hd = dusk::tphd_active();
+        const bool hd = dusk::tphd::hd_ui(dusk::tphd::Ui::ItemExplain);
         mpKanteraMeter->setPos(mpInfoIcon->getGlobalPosX() + (hd ? -57.0f : 48.0f),
                                mpInfoIcon->getGlobalPosY() + mpInfoIcon->getSizeY() +
                                    (hd ? 43.0f : 5.0f));
@@ -900,8 +902,8 @@ void dMenu_ItemExplain_c::setScale() {
     if (field_0xe1 != 0xff) {
         f32 scale =
             g_drawHIO.mItemScaleAdjustON == true ? g_drawHIO.mItemScalePercent / 100.0f : 1.0f;
-        f32 w = mpExpItemTex[0]->width / 48.0f * scale;
-        f32 h = mpExpItemTex[0]->height / 48.0f * scale;
+        f32 w = DUSK_IF_ELSE(dusk::tphd::hd_timg_width(mpExpItemTex[0]), mpExpItemTex[0]->width) / 48.0f * scale;
+        f32 h = DUSK_IF_ELSE(dusk::tphd::hd_timg_height(mpExpItemTex[0]), mpExpItemTex[0]->height) / 48.0f * scale;
         mpInfoIcon->scale(w, h);
     }
 }

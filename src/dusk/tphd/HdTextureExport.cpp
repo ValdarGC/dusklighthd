@@ -24,6 +24,7 @@
 #include "TphdPack.hpp"
 #include "dusk/main.h"
 #include "dusk/settings.h"
+#include "dusk/texture_replacements.hpp"
 
 constexpr borealis::Log HdExportLog{"dusk::tphd::export"};
 
@@ -56,7 +57,13 @@ u64 surface_hash(const GtxSurface& s) {
 // ---------------------------------------------------------------------------------------------
 
 std::mutex s_userMutex;
-std::unordered_map<u64, std::filesystem::path> s_userTextures;
+std::unordered_map<u64, UserHdTexture> s_userTextures;
+struct ModHdTextureEntry {
+    const void* owner = nullptr;
+    u64 hash = 0;
+    ModHdTexture tex;
+};
+std::vector<ModHdTextureEntry> s_modTextures;
 
 // "tphd_{w}x{h}_{hash}" (any case, optional "_mipN" rejected) -> hash
 std::optional<u64> parse_user_stem(std::string_view stem) {
@@ -543,7 +550,7 @@ std::string hd_texture_name(const GtxSurface& s) {
 }
 
 void reload_user_hd_textures() {
-    std::unordered_map<u64, std::filesystem::path> found;
+    std::unordered_map<u64, UserHdTexture> found;
     if (getSettings().game.enableTextureReplacements) {
         const auto root = ConfigPath / "texture_replacements";
         std::error_code ec;
@@ -568,10 +575,20 @@ void reload_user_hd_textures() {
             if (!hash) {
                 continue;
             }
-            // DDS wins over PNG when a texture has both.
-            auto [entry, inserted] = found.try_emplace(*hash, it->path());
-            if (!inserted && ext == ".dds") {
-                entry->second = it->path();
+            // texture_replacements/<mod>: only with that mod active, over its own textures.
+            const auto rel = it->path().lexically_relative(root);
+            const std::string top =
+                std::distance(rel.begin(), rel.end()) > 1 ? borealis::io::fs_path_to_string(*rel.begin()) : std::string{};
+            const auto priority = texture_replacements::folder_priority(top);
+            if (!priority) {
+                continue;
+            }
+            // Highest priority wins; DDS over PNG at the same priority.
+            auto [entry, inserted] = found.try_emplace(*hash, UserHdTexture{it->path(), *priority});
+            if (!inserted && (*priority > entry->second.priority ||
+                              (*priority == entry->second.priority && ext == ".dds")))
+            {
+                entry->second = UserHdTexture{it->path(), *priority};
             }
         }
     }
@@ -580,7 +597,7 @@ void reload_user_hd_textures() {
     s_userTextures = std::move(found);
 }
 
-std::optional<std::filesystem::path> find_user_hd_texture(const GtxSurface& s) {
+std::optional<UserHdTexture> find_user_hd_texture(const GtxSurface& s) {
     std::lock_guard lk{s_userMutex};
     if (s_userTextures.empty() || s.baseData.empty()) {
         return std::nullopt;
@@ -591,7 +608,116 @@ std::optional<std::filesystem::path> find_user_hd_texture(const GtxSurface& s) {
     return std::nullopt;
 }
 
-std::filesystem::path hd_texture_export_root() { return ConfigPath / "texture_dumps" / "tphd"; }
+std::optional<u64> parse_hd_texture_filename(std::string_view filename) {
+    const size_t dot = filename.rfind('.');
+    if (dot == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::string ext = lower(filename.substr(dot));
+    if (ext != ".dds" && ext != ".png") {
+        return std::nullopt;
+    }
+    return parse_user_stem(lower(filename.substr(0, dot)));
+}
+
+void register_mod_hd_texture(const void* owner, u64 hash, ModHdTexture tex) {
+    std::lock_guard lk{s_userMutex};
+    s_modTextures.push_back(ModHdTextureEntry{owner, hash, std::move(tex)});
+}
+
+void clear_mod_hd_textures(const void* owner) {
+    std::lock_guard lk{s_userMutex};
+    std::erase_if(s_modTextures, [owner](const ModHdTextureEntry& e) { return e.owner == owner; });
+}
+
+std::optional<ModHdTexture> find_mod_hd_texture(const GtxSurface& s) {
+    std::lock_guard lk{s_userMutex};
+    if (s_modTextures.empty() || s.baseData.empty()) {
+        return std::nullopt;
+    }
+    const u64 h = surface_hash(s);
+    const ModHdTexture* best = nullptr;
+    for (const auto& e : s_modTextures) {
+        if (e.hash != h) {
+            continue;
+        }
+        if (best == nullptr || e.tex.priority > best->priority ||
+            (e.tex.priority == best->priority &&
+             lower(e.tex.path).ends_with(".dds") && !lower(best->path).ends_with(".dds")))
+        {
+            best = &e.tex;
+        }
+    }
+    if (best == nullptr) {
+        return std::nullopt;
+    }
+    return *best;
+}
+
+std::optional<std::filesystem::path> mod_hd_texture_file(const ModHdTexture& tex) {
+    // Aurora registers pointer-keyed replacements from files: the bundle texture (and its
+    // "_mipN" sidecars) is written once to cache/tphd_mod_textures/<hash of the bundle path>/.
+    static std::mutex s_mutex;
+    static std::unordered_map<std::string, std::filesystem::path> s_files;
+    if (tex.source.read == nullptr) {
+        return std::nullopt;
+    }
+    std::lock_guard lk{s_mutex};
+    if (const auto it = s_files.find(tex.path); it != s_files.end()) {
+        return it->second;
+    }
+    const size_t slash = tex.path.rfind('/');
+    const std::string name = slash == std::string::npos ? tex.path : tex.path.substr(slash + 1);
+    const size_t dot = name.rfind('.');
+    if (dot == std::string::npos) {
+        return std::nullopt;
+    }
+    const auto dir = ConfigPath / "cache" / "tphd_mod_textures" /
+                     fmt::format("{:016x}", XXH3_64bits(tex.path.data(), tex.path.size()));
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    auto write = [&](const std::string& path, const std::filesystem::path& out) {
+        std::vector<uint8_t> bytes;
+        if (!tex.source.read(tex.source.userData, path.c_str(), bytes) || bytes.empty()) {
+            return false;
+        }
+        std::ofstream f(out, std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+        return bool(f);
+    };
+    const auto file = dir / name;
+    if (!write(tex.path, file)) {
+        return std::nullopt;
+    }
+    const std::string stem = tex.path.substr(0, tex.path.size() - (name.size() - dot));
+    const std::string ext = name.substr(dot);
+    for (int level = 1; level < 16; ++level) {
+        const std::string mip = fmt::format("{}_mip{}{}", stem, level, ext);
+        const std::string mipName = fmt::format("{}_mip{}{}", name.substr(0, dot), level, ext);
+        if (!write(mip, dir / mipName)) {
+            break;
+        }
+    }
+    s_files.emplace(tex.path, file);
+    return file;
+}
+
+std::string s_exportName = "tphd";
+
+void set_hd_texture_export_name(std::string_view name) {
+    std::string clean;
+    for (const char c : name) {
+        clean += (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' || c == ' ')
+                     ? c
+                     : '_';
+    }
+    while (!clean.empty() && (clean.back() == ' ' || clean.back() == '.')) clean.pop_back();
+    s_exportName = clean.empty() ? "tphd" : clean;
+}
+
+const std::string& hd_texture_export_name() { return s_exportName; }
+
+std::filesystem::path hd_texture_export_root() { return ConfigPath / "texture_dumps" / s_exportName; }
 
 void start_hd_texture_export(const HdTextureExportOptions& options) {
     std::lock_guard lk{s_exportMutex};

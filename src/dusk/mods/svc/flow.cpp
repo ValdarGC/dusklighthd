@@ -1,4 +1,7 @@
 #include "flow.hpp"
+#if DUSK_TPHD
+#include "dusk/tphd/HdUi.hpp"
+#endif
 
 #include "registry.hpp"
 
@@ -336,7 +339,7 @@ bool validate_node_owner(const mods::LoadedMod& owner, uint16_t group, const Flo
             if (query > kCustomMax || found == s_queries.end() || found->second.owner != &owner) {
                 return false;
             }
-        } else if (query >= FLOW_QUERY_BUILTIN_COUNT) {
+        } else if (query >= kEngineQueryCount) {
             return false;
         }
         for (uint16_t i = 0; i < resultCount; ++i) {
@@ -354,7 +357,7 @@ bool validate_node_owner(const mods::LoadedMod& owner, uint16_t group, const Flo
             if (event == 0xff || found == s_events.end() || found->second.owner != &owner) {
                 return false;
             }
-        } else if (event >= FLOW_EVENT_BUILTIN_COUNT) {
+        } else if (event >= kEngineEventCount) {
             return false;
         }
         return event == 9 || valid_edge_owner(owner, group, edge);
@@ -427,7 +430,7 @@ bool node_resolves(const ResourceInfo& resource, const FlowNodeData& node) {
     }
     case 2: {
         const auto query = read_bits<uint16_t>(node.bytes + 2);
-        if (node.bytes[1] == 0 || (query >= FLOW_QUERY_BUILTIN_COUNT && query < kCustomQueryMin) ||
+        if (node.bytes[1] == 0 || (query >= kEngineQueryCount && query < kCustomQueryMin) ||
             query == kEnd)
         {
             return false;
@@ -442,7 +445,7 @@ bool node_resolves(const ResourceInfo& resource, const FlowNodeData& node) {
     }
     case 3: {
         const uint8_t event = node.bytes[1];
-        if ((event >= FLOW_EVENT_BUILTIN_COUNT && event < kCustomEventMin) || event == 0xff) {
+        if ((event >= kEngineEventCount && event < kCustomEventMin) || event == 0xff) {
             return false;
         }
         return event == 9 || edge_in_resource(resource, read_bits<uint16_t>(node.bytes + 2));
@@ -1271,6 +1274,9 @@ ModResult register_event(ModContext* context, const char* debugName, FlowEventFn
 
 ModResult override_message(ModContext* context, uint16_t group, uint16_t messageId,
     uint8_t language, const uint8_t* text, size_t textSize, MessageOverrideHandle* outHandle) {
+#if DUSK_TPHD
+    dusk::tphd::hd_ui_note_text(mod_id_from_context(context));
+#endif
     if (outHandle != nullptr) {
         *outHandle = 0;
     }
@@ -1293,6 +1299,9 @@ ModResult override_message(ModContext* context, uint16_t group, uint16_t message
 
 ModResult override_message_fn(ModContext* context, uint16_t group, uint16_t messageId,
     uint8_t language, MessageOverrideFn fn, void* userData, MessageOverrideHandle* outHandle) {
+#if DUSK_TPHD
+    dusk::tphd::hd_ui_note_text(mod_id_from_context(context));
+#endif
     if (outHandle != nullptr) {
         *outHandle = 0;
     }

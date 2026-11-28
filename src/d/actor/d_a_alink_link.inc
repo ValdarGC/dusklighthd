@@ -112,6 +112,40 @@ BOOL daAlink_c::setBodyAngleToCamera() {
         onEndResetFlg2(ERFLG2_UNK_20);
 
         s16 sp8;
+#if TARGET_PC
+        // RPX 0x02091d68 (setBodyAngleToCamera, stick part): in TPHD the aim procs turn with the
+        // "AimPivot" stick (the right stick), linearly: yaw += x * 600, pitch += y * 400 per frame
+        // (0x1000788c / 0x10007578), x0.6 with the wolf eye-up (+0x3120), / zoom in Hawkeye. While
+        // "LockOn" is held the left stick strafes Link (checkNextAction) and the aim does not turn:
+        // the pitch (+0x3182 = field_0x310a) eases back to level, / 1.4 per frame (0x100074a0).
+        // Not ported: the pointer / gyro "AimCursor" ray (Wii U only, PC has mouse / gyro below).
+        const bool tphdAim = dusk::tphd_active() &&
+            (mProcID == PROC_BOW_SUBJECT || mProcID == PROC_BOOMERANG_SUBJECT ||
+             mProcID == PROC_COPY_ROD_SUBJECT || mProcID == PROC_HOOKSHOT_SUBJECT);
+        if (tphdAim) {
+            f32 speed = checkWolfEyeUp() ? 0.6f : 1.0f;
+            if (dComIfGp_checkPlayerStatus0(0, 0x200000)) {
+                speed /= dComIfGp_getCameraZoomScale(field_0x317c);
+            }
+            if (dusk::tphd_lockon_held()) {
+                sp8 = static_cast<s16>(mBodyAngle.x / 1.4f);
+            } else {
+                const f32 subVal = mDoCPd_c::getSubStickValue(PAD_1);
+                if (subVal > 0.05f) {
+                    const s16 subAng = mDoCPd_c::getSubStickAngle(PAD_1);
+                    shape_angle.y = shape_angle.y + (600.0f * speed * subVal * cM_ssin(subAng) *
+                                                     (dusk::getSettings().game.invertFirstPersonXAxis ? -1.0f : 1.0f));
+                    sp8 = mBodyAngle.x + (400.0f * speed * subVal * cM_scos(subAng) *
+                                          (dusk::getSettings().game.invertFirstPersonYAxis ? -1.0f : 1.0f));
+                    if (checkNotItemSinkLimit() && sp8 > 0 && sp8 > mBodyAngle.x) {
+                        sp8 = mBodyAngle.x;
+                    }
+                } else {
+                    sp8 = mBodyAngle.x;
+                }
+            }
+        } else
+#endif
         if (checkInputOnR()) {
             f32 var_f31 = 512.0f * mMoveValue * mMoveValue;
             if (checkWolfEyeUp()) {

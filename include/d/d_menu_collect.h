@@ -16,6 +16,8 @@ class dMenu_Skill_c;
 class dMenu_Insect_c;
 class dSelect_cursor_c;
 class dMenu_Collect2D_c;
+class dAmiiboSession_c;
+class JKRArchive;
 class dMenu_Collect2DTop_c : public dDlst_base_c {
 public:
     dMenu_Collect2DTop_c(dMenu_Collect2D_c* param_0) { mpCollect2D = param_0; }
@@ -38,6 +40,21 @@ public:
     void hdCursorMove();
     void hdSetCursorParam();
     void hdEquipFrames();
+    // TPHD amiibo on the Collection screen (Wii U 0x029bc1c0 / 0x029bc3ec / 0x029bb214)
+    void amiiboCreate(JKRArchive* i_arc);
+    void amiiboDelete();
+    bool amiiboMove();
+    void amiiboDraw(J2DGrafContext* i_graf);
+    void amiiboDrawLogo(J2DGrafContext* i_graf);
+    static int amiiboHandler(dAmiiboSession_c* i_session, void* i_this);
+    bool amiiboSlotOn() const;
+    void amiiboLogoBox(f32& o_x, f32& o_y, f32& o_w, f32& o_h) const;
+    void amiiboSelect(bool i_sel);
+    bool amiiboSelected() const { return mAmiiboSel; }
+    u8 getAmiiboNext() const { return mAmiiboNext; }
+    void amiiboActivate();
+    void amiiboPointerEnter();
+    void amiiboPointerLeave(u8 i_gcX, u8 i_gcY);
     #endif
 
     void _create();
@@ -203,6 +220,18 @@ public:
     /* 0x261 */ u8 field_0x261;
 #if TARGET_PC
     f32 mBackAlpha = 0.0f;
+    dAmiiboSession_c* mpAmiibo = NULL;
+    J2DPicture* mpAmiiboLogo = NULL;  // Wii U z_amiibo_logo.bti (Always.arc), 0x0200333c
+    bool mAmiiboUsable = false;
+    bool mAmiiboSel = false;      // PC: the cursor is on the amiibo logo (between Save and Options)
+    u8 mAmiiboLogoAlpha = 0;      // Wii U logo +0x58
+    u32 mAmiiboLogoTimer = 0;     // Wii U logo +0x54
+    // Wii U 0x029bb1dc / 0x029bb1f8 (+0x14 / +0x18 of the collection amiibo set): hearts / arrow
+    // pairs still to count with a sound after a Zelda / Link amiibo (0x029bc6f8), +0x10 the wait.
+    int mAmiiboHeartCnt = 0;
+    int mAmiiboArrowCnt = 0;
+    int mAmiiboCntWait = 0;
+    u8 mAmiiboNext = 0;  // Wii U collect2D +0x2f1: 9 = enter the Cave of Shadows
 #endif
 };
 
@@ -267,6 +296,9 @@ public:
     u8 getSubWindowOpenCheck() { return mpCollect2D->getSubWindowOpenCheck(); }
     bool isKeyCheck() { return mpCollect2D->isKeyCheck(); }
     bool isOutCheck() { return mpCollect2D->isOutCheck(); }
+#if TARGET_PC
+    u8 getAmiiboNext() { return mpCollect2D->getAmiiboNext(); }
+#endif
     bool isStampSelected() { return mpCollect2D != NULL && mpCollect2D->isStampSelected(); }
     void openStampSubWindow() { if (mpCollect2D != NULL) mpCollect2D->openStampSubWindow(); }
 

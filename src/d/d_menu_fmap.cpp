@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_fmap.h"
 #include "SSystem/SComponent/c_math.h"
@@ -593,7 +594,7 @@ void dMenu_Fmap_c::_move() {
     } else {
         mpDraw2DTop->mSelectRegionNo = 0xFF;
     }
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FieldMap)) {
         // Wii U: the poe counter is set by region_map_init (RPX 0x029d5854) and spot_map_init
         // (0x029d5b94) with the region cursor; every other process hides it.
         mpDraw2DTop->mSelectRegionNo =

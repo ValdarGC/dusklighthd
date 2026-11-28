@@ -5716,6 +5716,9 @@ void daAlink_c::setWolfHeadDamage() {
 }
 
 int daAlink_c::procWolfDamageInit(dCcD_GObjInf* i_hitObj) {
+#if TARGET_PC
+    dusk::tphd::los_combo_damage();  // TPHD 0x02029af4 / 0x020beec8 -> 0x02029830
+#endif
     commonProcInit(PROC_WOLF_DAMAGE);
 
     cXyz sp14;
@@ -5811,6 +5814,9 @@ int daAlink_c::procWolfDamage() {
 }
 
 int daAlink_c::procWolfLargeDamageUpInit(int param_0, int param_1, s16 param_2, s16 param_3) {
+#if TARGET_PC
+    dusk::tphd::los_combo_damage();  // TPHD 0x02029af4 / 0x020beec8 -> 0x02029830
+#endif
     if (!commonProcInitNotSameProc(PROC_WOLF_LARGE_DAMAGE_UP)) {
         return 0;
     }

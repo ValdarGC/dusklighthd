@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_s_logo.h"
 #include "JSystem/JKernel/JKRAram.h"
@@ -762,7 +763,7 @@ void dScnLogo_c::dvdWaitDraw() {
     static bool s_logged = false;
     if (!s_logged) {
         s_logged = true;
-        DuskLog.info("dvdWait: particle={} itemTable={} enemyItem={} entry(common-r.jpc)={} entry(common.jpc)={}",
+        DuskLog.debug("dvdWait: particle={} itemTable={} enemyItem={} entry(common-r.jpc)={} entry(common.jpc)={}",
             (void*)mParticleCommand, (void*)mItemTableCommand, (void*)mEnemyItemCommand,
             DVDConvertPathToEntrynum("/res/Particle/common-r.jpc"),
             DVDConvertPathToEntrynum("/res/Particle/common.jpc"));
@@ -1725,14 +1726,14 @@ void dScnLogo_c::dvdDataLoad() {
     mpAlAnmCommand = aramMount("/res/Object/AlAnm.arc", NULL);
 #if TARGET_PC
     // TPHD: the Wii U TV field map layouts (zelda_map_screen_title_revo.blo, d_menu_fmap2D.cpp).
-    mpFmapResCommand = aramMount(dusk::tphd_active() ? "/res/LayoutRevo/fmapresR.arc" : FMAP_RES_PATH,
+    mpFmapResCommand = aramMount(dusk::tphd::hd_ui(dusk::tphd::Ui::FieldMap) ? "/res/LayoutRevo/fmapresR.arc" : FMAP_RES_PATH,
                                  mDoExt_getJ2dHeap());
 #else
     mpFmapResCommand = aramMount(FMAP_RES_PATH, mDoExt_getJ2dHeap());
 #endif
 #if TARGET_PC
     // TPHD: the Wii U TV dungeon map layouts (zelda_dungeon_map_base_revo.blo, d_menu_dmap.cpp).
-    mpDmapResCommand = aramMount(dusk::tphd_active() ? "/res/LayoutRevo/dmapresR.arc" : DMAP_RES_PATH,
+    mpDmapResCommand = aramMount(dusk::tphd::hd_ui(dusk::tphd::Ui::DungeonMap) ? "/res/LayoutRevo/dmapresR.arc" : DMAP_RES_PATH,
                                  mDoExt_getJ2dHeap());
 #else
     mpDmapResCommand = aramMount(DMAP_RES_PATH, mDoExt_getJ2dHeap());
@@ -1745,7 +1746,7 @@ void dScnLogo_c::dvdDataLoad() {
     // TPHD: the Wii U item explain layouts (zelda_item_screen_info.blo with the HD frame, 30-unit
     // icon in a 110 back; zelda_item_set_info.blo). The RPX mounts itmInfResR.arc here.
     mpItemInfResCommand = aramMount(
-        dusk::tphd_active() ? "/res/LayoutRevo/itmInfResR.arc" : ITEM_INF_RES_PATH,
+        dusk::tphd::hd_ui(dusk::tphd::Ui::ItemExplain) ? "/res/LayoutRevo/itmInfResR.arc" : ITEM_INF_RES_PATH,
         mDoExt_getJ2dHeap());
 #else
     mpItemInfResCommand = aramMount(ITEM_INF_RES_PATH, mDoExt_getJ2dHeap());
@@ -1891,6 +1892,9 @@ void dScnLogo_c::dvdDataLoad() {
 }
 
 static int dScnLogo_Create(scene_class* i_this) {
+#if TARGET_PC
+    dusk::tphd::hd_ui_latch(true);
+#endif
     DuskLog.debug("[DIAG] dScnLogo_Create: entry i_this={}", (void*)i_this);
     return (JKR_NEW_ARGS (i_this) dScnLogo_c)->create();
 }

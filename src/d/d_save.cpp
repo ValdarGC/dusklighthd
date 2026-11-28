@@ -27,6 +27,7 @@
 
 #if TARGET_PC
 #include "dusk/game_mode.hpp"
+#include "dusk/tphd/LosTable.hpp"
 #include "d/d_item_data.h"
 #include "dusk/settings.h"
 #include "dusk/version.hpp"
@@ -122,19 +123,19 @@ u16 dSv_player_status_a_c::getRupeeMax() const {
         switch (mWalletSize) {
         case WALLET:
             #if TARGET_PC
-            return dusk::getSettings().game.biggerWallets ? 500 : 300;
+            return (dusk::tphd_active() || dusk::getSettings().game.biggerWallets) ? 500 : 300;
             #else
             return 300;
             #endif
         case BIG_WALLET:
             #if TARGET_PC
-            return dusk::getSettings().game.biggerWallets ? 1000 : 600;
+            return (dusk::tphd_active() || dusk::getSettings().game.biggerWallets) ? 1000 : 600;
             #else
             return 600;
             #endif
         case GIANT_WALLET:
             #if TARGET_PC
-            return dusk::getSettings().game.biggerWallets ? 2000 : 1000;
+            return (dusk::tphd_active() || dusk::getSettings().game.biggerWallets) ? 2000 : 1000;
             #else
             return 1000;
             #endif
@@ -1882,7 +1883,8 @@ int dSv_info_c::memory_to_card(char* card_ptr, int dataNum) {
 #if TARGET_PC
     // TPHD (Wii U memory_to_card 0x02aa8ecc -> 0x02aa7484): remember where the game was saved so
     // the file select can show the area name. Stored in the reserve area (ignored by GC).
-    if (dusk::tphd_active() && daPy_getPlayerActorClass() != NULL) {
+    // Only outside the Cave of Shadows (0x02aa8ecc checks DAT_10163790 == 0).
+    if (dusk::tphd_active() && daPy_getPlayerActorClass() != NULL && dusk::tphd::los_state() == NULL) {
         stage_stag_info_class* stag = dComIfGp_getStageStagInfo();
         savedata->getReserve().setTphdLocation(
             dComIfGp_getStartStageName(), fopAcM_GetRoomNo(daPy_getPlayerActorClass()),
@@ -1891,8 +1893,31 @@ int dSv_info_c::memory_to_card(char* card_ptr, int dataNum) {
     }
 #endif
 
+#if TARGET_PC
+    // TPHD 0x02aa8ecc: inside the Cave of Shadows the file keeps the life and rupees Link had when
+    // he entered (the section-end warp updates the rupees), the cave values are restored after.
+    dusk::tphd::LosState* los = dusk::tphd::los_state();
+    const u16 losLife = dComIfGs_getLife();
+    const u16 losRupee = dComIfGs_getRupee();
+    if (los != NULL) {
+        if (los->entryLife > 0) {
+            dComIfGs_setLife((u16)los->entryLife);
+        }
+        if (los->entryRupee >= 0) {
+            dComIfGs_setRupee((u16)los->entryRupee);
+        }
+    }
+#endif
+
     memcpy(card_ptr, savedata, sizeof(dSv_save_c));
     card_ptr += 0x958;
+
+#if TARGET_PC
+    if (los != NULL) {
+        dComIfGs_setLife(losLife);
+        dComIfGs_setRupee(losRupee);
+    }
+#endif
     OS_REPORT("(dSv_player_c) size %d\n", sizeof(dSv_player_c));
     OS_REPORT("(dSv_memory_c) size %d(%d)\n", sizeof(dSv_memory_c));
     OS_REPORT("(dSv_memory2_c) size %d(%d)\n", sizeof(dSv_memory2_c));
@@ -2208,7 +2233,7 @@ s16
 #else
 DUSK_GAME_DATA u16
 #endif
-dSv_event_flag_c::saveBitLabels[822] = {
+dSv_event_flag_c::saveBitLabels[DUSK_IF_ELSE(830, 822)] = {
     UNUSED, TEST_001, TEST_002, TEST_003, TEST_004, F_0001, F_0002, F_0003, F_0004, F_0005, F_0006, 
     F_0007, F_0008, F_0009, F_0010, F_0011, F_0012, F_0013, F_0014, F_0015, F_0016, F_0017, F_0018, 
     F_0019, F_0020, D_0001, F_0021, F_0022, F_0023, F_0024, F_0025, F_0026, F_0027, F_0028, F_0029, 
@@ -2281,6 +2306,10 @@ dSv_event_flag_c::saveBitLabels[822] = {
     F_0792, F_0793, F_0794, F_0795, F_0796, F_0797, F_0798, F_0799, F_0800, F_0801, F_0802, F_0803,
     F_0804, F_0805, F_0806, F_0807, F_0808, F_0809, F_0810, F_0811, F_0812, F_0813, F_0814, F_0815,
     F_0816, F_0817, F_0818, F_0819, F_0820, KORO2_ALLCLEAR,
+#if TARGET_PC
+    // TPHD additions (Wii U table 0x1009f88c [822..829]): Cave of Shadows / amiibo flags.
+    0x7008, 0x0610, 0x7001, 0x5420, 0x7002, 0x7101, 0x7004, 0x7080,
+#endif
 };
 
 DUSK_GAME_DATA u16 const dSv_event_tmp_flag_c::tempBitLabels[185] = {

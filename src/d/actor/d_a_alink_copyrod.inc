@@ -289,6 +289,40 @@ int daAlink_c::procCopyRodSubject() {
 
     setShapeAngleToAtnActor(0);
 
+#if TARGET_PC
+    if (dusk::tphd_active()) {
+        // (not tied to the 3rd person aim option: the Wii U proc always runs this)
+        // RPX 0x020a81cc (procCopyRodSubject): strafe animation and yaw split while aiming.
+        field_0x2fe4 = shape_angle.y;
+        if (!checkNextAction(0)) {
+            if (!checkZeroSpeedF()) {
+                offModeFlg(1);
+                setBlendAtnMoveAnime(-1.0f);
+            } else {
+                onModeFlg(1);
+                if (field_0x2f98 != 3) {
+                    field_0x2f98 = 3;
+                }
+                current.angle.y = shape_angle.y - 0x4000;
+                if (field_0x2f8c != 0) {
+                    setSingleAnimeBaseSpeed(ANM_ATN_WAIT_RIGHT, 0.0f,
+                                            mpHIO->mItem.mBoomerang.m.mStartInterpolation);
+                }
+            }
+            shape_angle.y += mBodyAngle.y;
+            if (setBodyAngleToCamera()) {
+                setCopyRodSight();
+            }
+            s16 aim_angle = shape_angle.y;
+            shape_angle.y = field_0x310c;
+            mBodyAngle.y = aim_angle - field_0x310c;
+        } else {
+            mSight.offDrawFlg();
+        }
+        return 1;
+    }
+#endif
+
     if (!checkNextAction(0)) {
         if (setBodyAngleToCamera()) {
             setCopyRodSight();

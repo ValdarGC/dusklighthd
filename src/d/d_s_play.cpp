@@ -5,6 +5,8 @@
 
 #include "d/dolzel.h" // IWYU pragma: keep
 
+#include "dusk/tphd/LosTable.hpp"
+#include "dusk/tphd/HdUi.hpp"
 #include "d/d_s_play.h"
 #include "JSystem/JUtility/JUTConsole.h"
 #include "JSystem/JUtility/JUTGamePad.h"
@@ -1348,6 +1350,12 @@ static int phase_1(dScnPly_c* i_this) {
             g_env_light.fishing_hole_season = 1;
         }
     }
+
+#if TARGET_PC
+    // TPHD 0x02ac1108: the Cave of Shadows state is created when D_SB11 loads.
+    dusk::tphd::hd_ui_latch();
+    dusk::tphd::los_scene_start();
+#endif
 
     dComIfGs_BossLife_public_Set(0xFF);
 

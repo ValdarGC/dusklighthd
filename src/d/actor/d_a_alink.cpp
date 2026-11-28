@@ -49,6 +49,7 @@
 #include "d/d_pane_class.h"
 #include "d/d_s_play.h"
 #include "dusk/tphd/LosTable.hpp"
+#include "dusk/tphd/Amiibo.hpp"
 #include <borealis/log.hpp>
 #include "dusk/tphd/TphdPack.hpp"
 #include "f_op/f_op_kankyo_mng.h"
@@ -12437,7 +12438,8 @@ int daAlink_c::checkNextAction(int param_0) {
     }
 
     if (mProcID != PROC_MOVE_TURN && (param_0 == 0 || checkInputOnR()) &&
-        (mProcID != PROC_HOOKSHOT_MOVE || checkHookshotWait()))
+        ((mProcID != PROC_HOOKSHOT_MOVE IF_DUSK(&& (!dusk::tphd_active() || mProcID != PROC_HOOKSHOT_SUBJECT))) ||
+         checkHookshotWait()))
     {
         if (mTargetedActor != NULL || checkAttentionLock()) {
             setSpeedAndAngleAtn();
@@ -12449,6 +12451,25 @@ int daAlink_c::checkNextAction(int param_0) {
         {
             setSpeedAndAngleNormal();
         }
+#if TARGET_PC
+        else if (dusk::tphd_active() &&
+                 (mProcID == PROC_BOW_SUBJECT || mProcID == PROC_BOOMERANG_SUBJECT ||
+                  mProcID == PROC_COPY_ROD_SUBJECT || mProcID == PROC_HOOKSHOT_SUBJECT))
+        {
+            // RPX 0x020419d0 (checkNextAction): while aiming Wii U runs the attention movement, the
+            // stick only counting while LockOn is held (FUN_0202d1a4; else +0x3468/+0x346c =
+            // mStickValue/mMoveValue are zeroed around setSpeedAndAngleAtn 0x02040fa0).
+            const f32 stickValue = mStickValue;
+            const f32 moveValue = mMoveValue;
+            if (!dusk::tphd_lockon_held()) {
+                mStickValue = 0.0f;
+                mMoveValue = 0.0f;
+            }
+            setSpeedAndAngleAtn();
+            mStickValue = stickValue;
+            mMoveValue = moveValue;
+        }
+#endif
     }
 
     setFrontWallType();
@@ -17987,7 +18008,26 @@ int daAlink_c::procGoronRideWait() {
     return 1;
 }
 
+#if TARGET_PC
+// TPHD 0x0201668c: Link's attack hit callback in the Cave of Shadows (installed by 0x020c761c on
+// his attack colliders): every enemy hit once counts for the combo.
+static void daAlink_losComboHitCallBack(fopAc_ac_c*, dCcD_GObjInf*, fopAc_ac_c* i_hitActor, dCcD_GObjInf*) {
+    if (i_hitActor != NULL && fopAcM_GetGroup(i_hitActor) == fopAc_ENEMY_e) {
+        dusk::tphd::los_combo_hit(i_hitActor);
+    }
+}
+#endif
+
 int daAlink_c::execute() {
+#if TARGET_PC
+    if (dusk::tphd::los_combo_active()) {
+        mAtSph.SetAtHitCallback(daAlink_losComboHitCallBack);
+        mAtCyl.SetAtHitCallback(daAlink_losComboHitCallBack);
+        for (int i = 0; i < 3; i++) {
+            mAtCps[i].SetAtHitCallback(daAlink_losComboHitCallBack);
+        }
+    }
+#endif
     loadModelDVD();
 
     if (checkEndResetFlg0(ERFLG0_BOSS_ROOM_WAIT) && getMidnaActor() != NULL) {

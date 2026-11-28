@@ -743,7 +743,8 @@ void daAlink_c::setDemoData() {
                         }
 
 #if TARGET_PC
-                        if (dusk::tphd::is_los_active() && mLosStickValue > 0.0f) {
+                        // TPHD 0x02062a04: the event stick is used only while the value is < 0.
+                        if (dusk::tphd::is_los_active() && mLosStickValue >= 0.0f) {
                             mDemo.setStick(mLosStickValue);
                         }
 #endif
@@ -2249,6 +2250,17 @@ void daAlink_c::setGetSubBgm(int i_itemNo) {
     }
 #endif
     u32 se_type = getSeType[i_itemNo];
+#if TARGET_PC
+    // TPHD table 0x10008290 (0x020ad12c): the 9999 wallet and the milk bottle play the item get
+    // fanfare, the magic of item 0x32 none.
+    if (dusk::tphd_active()) {
+        if (i_itemNo == dItemNo_WALLET_LV4_e || i_itemNo == dItemNo_MILK_BOTTLE_e) {
+            se_type = SETYPE_ITEM_GET;
+        } else if (i_itemNo == dItemNo_MAGIC_LV1_e) {
+            se_type = SETYPE_NONE;
+        }
+    }
+#endif
 
     if (se_type == SETYPE_ITEM_GET_ME && mProcVar4.field_0x3010 == 0) {
         se_type = SETYPE_ITEM_GET_ME_S;
@@ -2584,6 +2596,11 @@ int daAlink_c::procCoGetItem() {
                         field_0x32cc = heartPieceMessage[dComIfGs_getMaxLife() % 5];
                     } else if (mProcVar2.field_0x300c == 0x33 && checkStageName("D_MN07")) {
                         field_0x32cc = 0x151;
+#if TARGET_PC
+                    } else if (dusk::tphd_active() && mProcVar2.field_0x300c == dItemNo_WALLET_LV4_e) {
+                        // HD 0x020b8598: the 9999 wallet uses message 0xb1 (0xDA + 0x65 is "Pause").
+                        field_0x32cc = 0xB1;
+#endif
                     } else {
                         field_0x32cc = mProcVar2.field_0x300c + 0x65;
                     }

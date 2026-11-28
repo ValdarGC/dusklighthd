@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_fmap2D.h"
 #include "JSystem/J2DGraph/J2DAnmLoader.h"
@@ -40,7 +41,7 @@ extern JKRArchive* g_tphdCollectRevoArchive;
 // (clctresR.arc), like the Wii U Fmap2DTop ctor (RPX 0x029e4340) does.
 static bool hdFmapActive() {
     JKRArchive* arc = dComIfGp_getFmapResArchive();
-    return dusk::tphd_active() && g_tphdCollectRevoArchive != NULL && arc != NULL &&
+    return dusk::tphd::hd_ui(dusk::tphd::Ui::FieldMap) && g_tphdCollectRevoArchive != NULL && arc != NULL &&
            JKRGetNameResource("zelda_map_screen_title_revo.blo", arc) != NULL;
 }
 

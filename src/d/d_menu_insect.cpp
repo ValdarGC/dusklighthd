@@ -4,6 +4,8 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdAssetLayer.hpp"
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_insect.h"
 #include "JSystem/J2DGraph/J2DTextBox.h"
@@ -193,7 +195,7 @@ dMenu_Insect_c::~dMenu_Insect_c() {
 
 void dMenu_Insect_c::_create() {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         if (g_tphdMain2DRevoArchive != NULL) {
             JKR_DELETE(mpDrawCursor);
             mpDrawCursor = JKR_NEW dSelect_cursor_c(2, 1.0f, g_tphdMain2DRevoArchive);
@@ -221,7 +223,7 @@ void dMenu_Insect_c::_move() {
     }
     setHIO(false);
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         moveInsectInfo();
     }
 #endif
@@ -248,7 +250,7 @@ void dMenu_Insect_c::_draw() {
         }
 
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
             // RPX 0x029e9444: black backdrop, grid, cursor, description page, give window,
             // A/B icons.
             dusk::tphd::drawRevoScreen(mpScreen, grafPort);
@@ -322,7 +324,7 @@ void dMenu_Insect_c::init() {
 int dMenu_Insect_c::_open() {
     if (mpMount == NULL) {
 #if TARGET_PC
-        const char* arcPath = dusk::tphd_active() ? "/res/LayoutRevo/insectResR.arc"
+        const char* arcPath = dusk::tphd::hd_ui(dusk::tphd::Ui::Insect) ? "/res/LayoutRevo/insectResR.arc"
                                                   : "/res/Layout/insectRes.arc";
         mpMount = mDoDvdThd_mountArchive_c::create(arcPath, 0, NULL);
 #else
@@ -352,7 +354,7 @@ int dMenu_Insect_c::_open() {
         mpParent->setAlphaRate(1.0f);
         setCursorPos();
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
             updateInsectInfo();
         }
 #endif
@@ -380,7 +382,7 @@ int dMenu_Insect_c::_close() {
         mpParent->scale(0.0f, 0.0f);
         mpParent->setAlphaRate(0.0f);
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
             if (mpExpParent != NULL) {
                 mpExpParent->scale(0.0f, 0.0f);
                 mpExpParent->setAlphaRate(0.0f);
@@ -409,7 +411,7 @@ int dMenu_Insect_c::_close() {
 
 void dMenu_Insect_c::wait_init() {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         if (field_0xf6 == 1) {
             if (isGetInsect(field_0xf4, field_0xf5) && !isGiveInsect(field_0xf4, field_0xf5)) {
                 setAButtonString(0x40c);
@@ -448,7 +450,7 @@ void dMenu_Insect_c::wait_move() {
             mpDrawCursor->offPlayAnime(0);
         } else if (mDoCPd_c::getTrigA(PAD_1)) {
 #if TARGET_PC
-            if (dusk::tphd_active()) {
+            if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
                 if (field_0xf6 == 1) {
                     if (isGetInsect(field_0xf4, field_0xf5) && !isGiveInsect(field_0xf4, field_0xf5)) {
                         field_0xf3 = 1;
@@ -481,7 +483,7 @@ bool dMenu_Insect_c::pointerWait() {
     for (u8 y = 0; y < 4; ++y) {
         for (u8 x = 0; x < 6; ++x) {
             const int index = x + y * 6;
-            CPaneMgr* target = (dusk::tphd_active() && s_tphdInsect.mpBox[index] != NULL)
+            CPaneMgr* target = (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect) && s_tphdInsect.mpBox[index] != NULL)
                                    ? s_tphdInsect.mpBox[index]
                                    : mpINSParent[index];
             if (target == NULL || !dusk::menu_pointer::hit_pane(target, 4.0f)) {
@@ -493,7 +495,7 @@ bool dMenu_Insect_c::pointerWait() {
                 field_0xf4 = x;
                 field_0xf5 = y;
                 setCursorPos();
-                if (dusk::tphd_active()) {
+                if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
                     updateInsectInfo();
                     if (field_0xf6 == 1) {
                         setAButtonString((isGetInsect(x, y) && !isGiveInsect(x, y)) ? 0x40c : 0);
@@ -507,7 +509,7 @@ bool dMenu_Insect_c::pointerWait() {
                                          -1.0f, 0);
             }
             if (dusk::menu_pointer::consume_click()) {
-                if (dusk::tphd_active()) {
+                if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
                     if (field_0xf6 == 1 && isGetInsect(x, y) && !isGiveInsect(x, y)) {
                         field_0xf3 = 1;
                         Z2GetAudioMgr()->seStart(Z2SE_SY_EXP_WIN_OPEN, NULL, 0, 0, 1.0f, 1.0f, -1.0f,
@@ -552,7 +554,7 @@ void dMenu_Insect_c::explain_open_init() {
         field_0x54[i]->scale(tex, tex2);
     }
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         J2DPane* wani = mpExpScreen->search(MULTI_CHAR('waning_n'));
         if (wani != NULL) {
             wani->show();
@@ -612,7 +614,7 @@ void dMenu_Insect_c::explain_open_init() {
 
 void dMenu_Insect_c::explain_open_move() {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         if (field_0xf6 == 1 && isGiveInsect(field_0xf4, field_0xf5) == 0) {
             field_0xf3 = 3;
         } else {
@@ -693,7 +695,7 @@ void dMenu_Insect_c::explain_close_init() {
     Z2GetAudioMgr()->seStart(Z2SE_SY_EXP_WIN_CLOSE, NULL, 0, 0, 1.0f, 1.0f, -1.0f, -1.0f, 0);
     dMeter2Info_set2DVibration();
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         J2DPane* wani = mpExpScreen->search(MULTI_CHAR('waning_n'));
         if (wani != NULL) {
             wani->hide();
@@ -708,7 +710,7 @@ void dMenu_Insect_c::explain_close_init() {
 
 void dMenu_Insect_c::explain_close_move() {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         bool cVar2 = (field_0xf6 == 1 && isGiveInsect(field_0xf4, field_0xf5) == 0) ? mpSelect_c->selAnimeEnd() : 1;
         if (cVar2) {
             field_0xf3 = 0;
@@ -769,7 +771,7 @@ void dMenu_Insect_c::screenSetBase() {
 
     mpScreen = JKR_NEW J2DScreen();
 #if TARGET_PC
-    const char* bloName = dusk::tphd_active() ? "zelda_gold_insects_revo.blo"
+    const char* bloName = dusk::tphd::hd_ui(dusk::tphd::Ui::Insect) ? "zelda_gold_insects_revo.blo"
                                               : "zelda_gold_insects.blo";
     mpScreen->setPriority(bloName, 0x20000, mpArchive);
 #else
@@ -779,7 +781,7 @@ void dMenu_Insect_c::screenSetBase() {
     mpParent = JKR_NEW CPaneMgr(mpScreen, MULTI_CHAR('n_all'), 2, NULL);
     mpParent->setAlphaRate(0.0f);
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         J2DPane* wani = mpScreen->search(MULTI_CHAR('waning_n'));
         if (wani != NULL) {
             wani->hide();
@@ -789,7 +791,7 @@ void dMenu_Insect_c::screenSetBase() {
     for (int i = 0; i < MAX_INSECT_NUM; i++) {
         mpINSParent[i] = JKR_NEW CPaneMgr(mpScreen, insect_tag[i], 0, NULL);
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
             s_tphdInsect.mpINSParentSel[i] = JKR_NEW CPaneMgr(mpScreen, insect_sel_tag[i], 0, NULL);
             s_tphdInsect.mpBox[i] = JKR_NEW CPaneMgr(mpScreen, box_tag[i], 0, NULL);
             s_tphdInsect.mpBoxSelected[i] = JKR_NEW CPaneMgr(mpScreen, box_sel_tag[i], 0, NULL);
@@ -851,7 +853,7 @@ void dMenu_Insect_c::screenSetExplain() {
         mpExpSubWin[1]->hide();
     }
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         // RPX 0x029e8ccc with the HIO of 0x02a4ea38: page at (0, 77), give window at (20, 43)
         // on a 16:9 TV.
         if (mpExpSubWin[0] != NULL) {
@@ -943,7 +945,7 @@ void dMenu_Insect_c::screenSetDoIcon() {
 
     mpIconScreen = JKR_NEW J2DScreen();
 #if TARGET_PC
-    const char* iconBlo = dusk::tphd_active() ? "zelda_collect_soubi_do_icon_parts_revo.blo"
+    const char* iconBlo = dusk::tphd::hd_ui(dusk::tphd::Ui::Insect) ? "zelda_collect_soubi_do_icon_parts_revo.blo"
                                               : "zelda_collect_soubi_do_icon_parts.blo";
     mpIconScreen->setPriority(iconBlo, 0x20000, mpArchive);
 #else
@@ -955,7 +957,7 @@ void dMenu_Insect_c::screenSetDoIcon() {
     }
     dPaneClass_showNullPane(mpIconScreen);
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         dusk::tphd::setupRevoButtonText(mpIconScreen);
     }
 #endif
@@ -1108,7 +1110,7 @@ void dMenu_Insect_c::cursorMove() {
     }
     setCursorPos();
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         updateInsectInfo();
         if (field_0xf6 == 1) {
             if (isGetInsect(field_0xf4, field_0xf5) && !isGiveInsect(field_0xf4, field_0xf5)) {
@@ -1144,7 +1146,7 @@ void dMenu_Insect_c::cursorMove() {
 void dMenu_Insect_c::setCursorPos() {
     int index = field_0xf4 + field_0xf5 * 6;
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         for (int i = 0; i < MAX_INSECT_NUM; i++) {
             const bool caught = isGetInsect(i % 6, i / 6);
             if (i == index) {
@@ -1203,7 +1205,7 @@ u8 dMenu_Insect_c::dpdMove() {
 
 void dMenu_Insect_c::setAButtonString(u16 i_stringID) {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         dusk::tphd::setRevoButtonText(mpIconScreen, i_stringID, true);
         return;
     }
@@ -1225,7 +1227,7 @@ void dMenu_Insect_c::setAButtonString(u16 i_stringID) {
 
 void dMenu_Insect_c::setBButtonString(u16 i_stringID) {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         dusk::tphd::setRevoButtonText(mpIconScreen, i_stringID, false);
         return;
     }
@@ -1247,7 +1249,7 @@ void dMenu_Insect_c::setBButtonString(u16 i_stringID) {
 
 void dMenu_Insect_c::setHIO(bool i_useHIO) {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Insect)) {
         return;
     }
 #endif
@@ -1288,7 +1290,7 @@ void dMenu_Insect_c::setHIO(bool i_useHIO) {
 #if TARGET_PC
 // RPX 0x029e8f2c: puts the insect of the cell on the right page (big icon, name, description).
 void dMenu_Insect_c::updateInsectInfo() {
-    if (!dusk::tphd_active() || mpExpScreen == NULL) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::Insect) || mpExpScreen == NULL) {
         return;
     }
     // The page cross-fades in moveInsectInfo when the cell changes.
@@ -1298,8 +1300,8 @@ void dMenu_Insect_c::setInsectInfo(u8 i_itemNo) {
     s32 i_textureNum = dMeter2Info_readItemTexture(i_itemNo, mpExpItemTex, NULL, NULL, NULL, NULL,
                                                    NULL, NULL, NULL, -1);
     (void)i_textureNum;
-    const f32 tex = mpExpItemTex->width / 48.0f;
-    const f32 tex2 = mpExpItemTex->height / 48.0f;
+    const f32 tex = DUSK_IF_ELSE(dusk::tphd::hd_timg_width(mpExpItemTex), mpExpItemTex->width) / 48.0f;
+    const f32 tex2 = DUSK_IF_ELSE(dusk::tphd::hd_timg_height(mpExpItemTex), mpExpItemTex->height) / 48.0f;
     for (int i = 0; i < 2; i++) {
         if (field_0x54[i] != NULL) {
             field_0x54[i]->changeTexture(mpExpItemTex, 0);

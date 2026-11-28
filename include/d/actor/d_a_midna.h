@@ -9,6 +9,12 @@
 #include "d/d_com_inf_game.h"
 #include "d/d_msg_flow.h"
 #include "d/actor/d_a_player.h"
+#if TARGET_PC
+namespace dusk::tphd {
+struct LosState;
+LosState* los_state();
+}  // namespace dusk::tphd
+#endif
 
 class daKago_c;
 
@@ -337,6 +343,24 @@ public:
         onStateFlg0(FLG0_TAG_WAIT);
     }
 
+#if TARGET_PC
+    // TPHD state flag 1 bit 0x2000 (not in the GC build): set by 0x0247c50c when the Cave of
+    // Shadows portal switch goes off; once Midna reaches her wait point she drops the tag wait and
+    // goes back to Link (0x02478908). The portal clears it when it holds her again (0x026d284c).
+    static constexpr u32 FLG1_TPHD_TAG_RELEASE = 0x2000;
+    void tphdOnTagWaitPos(const cXyz* i_pos) {
+        onTagWaitPos(i_pos);
+        mStateFlg1 &= ~FLG1_TPHD_TAG_RELEASE;
+    }
+    // 0x0247c50c
+    void tphdReleaseTagWait() {
+        if (checkStateFlg0(FLG0_TAG_WAIT)) {
+            offStateFlg0(FLG0_UNK_200);
+            mStateFlg1 |= FLG1_TPHD_TAG_RELEASE;
+        }
+    }
+#endif
+
     void offTagWaitPos() {
         offStateFlg0((daMidna_FLG0)(FLG0_NO_HAIR_LEAD | FLG0_PORTAL_OBJ_CALL | FLG0_TAG_WAIT));
     }
@@ -387,6 +411,13 @@ public:
     BOOL checkDemoPortalWarpWait() const { return mDemoMode == 11; }
 
     static BOOL checkMidnaRealBody() {
+#if TARGET_PC
+        // TPHD inlines this with "|| in the Cave of Shadows" (DAT_10163790 != 0, e.g. 0x021e18b0,
+        // 0x0207724c): Midna has her real body there (charge attack, ride checks).
+        if (dusk::tphd::los_state() != NULL) {
+            return TRUE;
+        }
+#endif
         return dKy_darkworld_check() == true || dComIfGs_isTransformLV(3);
     }
 

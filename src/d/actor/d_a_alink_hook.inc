@@ -1471,6 +1471,44 @@ int daAlink_c::procHookshotSubject() {
     setShapeAngleToAtnActor(0);
     mSight.offDrawFlg();
 
+#if TARGET_PC
+    if (dusk::tphd_active()) {
+        // (not tied to the 3rd person aim option: the Wii U proc always runs this)
+        // RPX 0x020aee20 (procHookshotSubject): strafe animation and yaw split while aiming.
+        field_0x2fe4 = shape_angle.y;
+        if (!checkNextAction(0)) {
+            if (!checkZeroSpeedF()) {
+                offModeFlg(1);
+                if (initHookshotUpperAnimeSpeed(0)) {
+                    setBlendAtnMoveAnime(-1.0f);
+                }
+            } else {
+                onModeFlg(1);
+                if (field_0x2f98 != 2) {
+                    field_0x2f98 = 2;
+                }
+                if (initHookshotUpperAnimeSpeed(1) && field_0x2f8c != 0) {
+                    setSingleAnimeBaseSpeed(ANM_ATN_WAIT_LEFT, 0.0f,
+                                            mpHIO->mItem.mHookshot.m.mStartInterpolation);
+                }
+            }
+            if (checkHookshotWait()) {
+                shape_angle.y += mBodyAngle.y;
+                if (setBodyAngleToCamera()) {
+                    setHookshotSight();
+                }
+                s16 aim_angle = shape_angle.y;
+                shape_angle.y = field_0x310c;
+                mBodyAngle.y = aim_angle - field_0x310c;
+                dComIfGp_clearPlayerStatus0(0, 0x40000);
+            } else {
+                dComIfGp_setPlayerStatus0(0, 0x40000);
+            }
+        }
+        return 1;
+    }
+#endif
+
     if (!checkNextAction(0)) {
         if (checkHookshotWait()) {
             if (setBodyAngleToCamera()) {

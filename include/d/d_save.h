@@ -943,6 +943,13 @@ public:
     s16 getTphdLocRoom() const { return (s16)((unk[0x10] << 8) | unk[0x11]); }
     s8 getTphdLocLayer() const { return (s8)unk[0x12]; }
     s8 getTphdLocSaveTbl() const { return (s8)unk[0x16]; }
+    // TPHD amiibo flags of the Wii U file (0x10145e00..03): [0] notice 0x609 shown, [1] 0x60a,
+    // [2] 0x60b, [3] the long "hearts saved" message 0x620 shown. Kept in reserve + 0x18.
+    u8& tphdAmiiboFlag(int i) { return unk[0x18 + i]; }
+    // TPHD Cave of Shadows record of the last run (Wii U 0x10145de0..0x10145dec): [0..3] time ms
+    // BE, [4..5] damage BE, [6] floor, [7] life, [8] max combo, [9] Wolf Link, [10] Ganondorf,
+    // [11] Link / Zelda uses, [12] max life. Kept in reserve + 0x20.
+    u8* tphdLosRecord() { return &unk[0x20]; }
 
     u64 getStampFlags() const {
         u64 flags = 0;
@@ -1115,7 +1122,8 @@ public:
 #else
     u16
 #endif
-    static DUSK_GAME_DATA saveBitLabels[822];
+    // TPHD 0x1009f88c: the GC 822 labels + 8 Cave of Shadows / amiibo flags (822..829).
+    static DUSK_GAME_DATA saveBitLabels[DUSK_IF_ELSE(830, 822)];
 };
 
 class dSv_event_tmp_flag_c {

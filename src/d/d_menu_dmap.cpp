@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_dmap.h"
 #include "JSystem/J2DGraph/J2DAnmLoader.h"
@@ -44,7 +45,7 @@
 // Wii U DmapBg ctor RPX 0x029bed60).
 static bool hdDmapActive() {
     JKRArchive* arc = dComIfGp_getDmapResArchive();
-    return dusk::tphd_active() && arc != NULL &&
+    return dusk::tphd::hd_ui(dusk::tphd::Ui::DungeonMap) && arc != NULL &&
            JKRGetNameResource("zelda_dungeon_map_base_revo.blo", arc) != NULL;
 }
 

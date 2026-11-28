@@ -4,6 +4,8 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdAssetLayer.hpp"
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_meter2_draw.h"
 #include "JSystem/J2DGraph/J2DAnmLoader.h"
@@ -1390,8 +1392,8 @@ void hdRevoFrame(J2DScreen* scr) {
                     // size, like mpItemXYPane[i] does for X / Y.
                     const ResTIMG* t = reinterpret_cast<const ResTIMG*>(s_rTex[s_rBuf]);
                     const f32 sc = dItem_data::getTexScale(item) / 100.0f;
-                    const f32 rw = sc * t->width * 26.0f / 48.0f;
-                    const f32 rh = sc * t->height * 26.0f / 48.0f;
+                    const f32 rw = sc * DUSK_IF_ELSE(dusk::tphd::hd_timg_width(t), t->width) * 26.0f / 48.0f;
+                    const f32 rh = sc * DUSK_IF_ELSE(dusk::tphd::hd_timg_height(t), t->height) * 26.0f / 48.0f;
                     p->resize(rw, rh);
                     if (pp != NULL) {
                         pp->resize(rw, rh);
@@ -1593,6 +1595,7 @@ void dTphdRevoAttach(J2DScreen* scr) {
 
 #include "d_meter2_draw_vdt.inc"
 #include "dusk/tphd/RevoCanvas.hpp"
+#include "dusk/tphd/Amiibo.hpp"
 #include <optional>
 #endif
 
@@ -1646,7 +1649,7 @@ dMeter2Draw_c::dMeter2Draw_c(JKRExpHeap* mp_heap) {
 #if TARGET_PC
     bool hdRevo = false;
     s_hdRevoHud = false;
-    if (dusk::tphd_active() && g_tphdMain2DRevoArchive != NULL) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) && g_tphdMain2DRevoArchive != NULL) {
         fg = mpScreen->setPriority("zelda_game_image_revo.blo", 0x20000,
                                    g_tphdMain2DRevoArchive);
         if (fg) {
@@ -1669,7 +1672,7 @@ dMeter2Draw_c::dMeter2Draw_c(JKRExpHeap* mp_heap) {
 #if TARGET_PC
     if (hdRevo) {
         dTphdRevoAttach(mpScreen);
-    } else if (dusk::tphd_active()) {
+    } else if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
         dApplyTphdHudLayout(mpScreen);
     }
 #endif
@@ -1690,7 +1693,7 @@ dMeter2Draw_c::dMeter2Draw_c(JKRExpHeap* mp_heap) {
     // under the hearts).
     JKRArchive* kanteraArc = dComIfGp_getMain2DArchive();
     s_hdKanteraRevo = false;
-    if (dusk::tphd_active() && g_tphdMain2DRevoArchive != NULL &&
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) && g_tphdMain2DRevoArchive != NULL &&
         JKRGetNameResource("zelda_game_image_kantera.blo", g_tphdMain2DRevoArchive) != NULL)
     {
         kanteraArc = g_tphdMain2DRevoArchive;
@@ -2226,7 +2229,7 @@ void dMeter2Draw_c::exec(u32 i_status) {
         f32 ringPosX = g_drawHIO.mRingHUDButtonsPosX;
         f32 ringPosY = g_drawHIO.mRingHUDButtonsPosY;
         dAnchorHudScale(mpButtonParent, HudCorner::TopRight, &ringPosX, &ringPosY);
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
             // Wii U keeps the button cluster where it is while the item ring is open.
             ringPosX = 0.0f;
             ringPosY = 0.0f;
@@ -2238,7 +2241,7 @@ void dMeter2Draw_c::exec(u32 i_status) {
         }
 
         const f32 ringButtonsScale =
-            dusk::tphd_active() ? 1.0f : g_drawHIO.mRingHUDButtonsScale * userHudScale;
+            dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) ? 1.0f : g_drawHIO.mRingHUDButtonsScale * userHudScale;
         if (mButtonsScale != ringButtonsScale) {
             mButtonsScale = ringButtonsScale;
             mpButtonParent->scale(ringButtonsScale, ringButtonsScale);
@@ -2247,7 +2250,7 @@ void dMeter2Draw_c::exec(u32 i_status) {
         f32 mainPosX = g_drawHIO.mMainHUDButtonsPosX;
         f32 mainPosY = g_drawHIO.mMainHUDButtonsPosY;
         dAnchorHudScale(mpButtonParent, HudCorner::TopRight, &mainPosX, &mainPosY);
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
             // Children are placed absolutely by dApplyTphdHudLayout.
             mainPosX = 0.0f;
             mainPosY = 0.0f;
@@ -2259,7 +2262,7 @@ void dMeter2Draw_c::exec(u32 i_status) {
         }
 
         const f32 mainButtonsScale =
-            dusk::tphd_active() ? 1.0f : g_drawHIO.mMainHUDButtonsScale * userHudScale;
+            dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) ? 1.0f : g_drawHIO.mMainHUDButtonsScale * userHudScale;
         if (mButtonsScale != mainButtonsScale) {
             mButtonsScale = mainButtonsScale;
             mpButtonParent->scale(mainButtonsScale, mainButtonsScale);
@@ -2311,6 +2314,38 @@ void dMeter2Draw_c::draw() {
     graf_ctx->setup2D();
 
 #if TARGET_PC
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
+        // TPHD 0x02a1c488 / 0x02a25c88: when the Ganondorf amiibo flag (0x0290511c) changes the
+        // life is redrawn and the black colour of the heart pictures (mpLifeTexture[i][1] and
+        // bigh_00..03, vtable +0x234 = setBlack) is set to (0, 25, 231, 0) with it, (231, 25, 0, 0) without.
+        static int s_ganonHearts = -1;
+        static J2DScreen* s_ganonScr = NULL;
+        const int ganon = dusk::tphd::amiibo::ganondorf_active() ? 1 : 0;
+        if (ganon != s_ganonHearts || s_ganonScr != mpScreen) {
+            s_ganonHearts = ganon;
+            s_ganonScr = mpScreen;
+            const JUtility::TColor black = ganon ? JUtility::TColor(0x00, 0x19, 0xe7, 0x00)
+                                                 : JUtility::TColor(0xe7, 0x19, 0x00, 0x00);
+            auto setBlack = [&](J2DPane* p) {
+                if (p != NULL && p->getTypeID() == 0x12) {
+                    static_cast<J2DPicture*>(p)->setBlack(black);
+                }
+            };
+            for (int i = 0; i < 20; i++) {
+                // HD +0x468 + 8 * i = the heart picture hear_XX (GC mpLifeTexture[i][1]; [i][0]
+                // is hear_XXs, not a picture).
+                if (mpLifeTexture[i][1] != NULL) {
+                    setBlack(mpLifeTexture[i][1]->getPanePtr());
+                }
+            }
+            static const u64 kBigh[4] = {MULTI_CHAR('bigh_00'), MULTI_CHAR('bigh_01'),
+                                         MULTI_CHAR('bigh_02'), MULTI_CHAR('bigh_03')};
+            for (u64 tag : kBigh) {
+                setBlack(mpScreen->search(tag));
+            }
+        }
+    }
+
     const bool touchControlsEnabled = dusk::getSettings().game.enableTouchControls;
     if (touchControlsEnabled) {
         mpButtonParent->hide();
@@ -2330,7 +2365,7 @@ void dMeter2Draw_c::draw() {
         mpScreen->scale((maxX - minX) / kHdRefW, 1.0f);
         hdRevoFrame(mpScreen);
         hdLogRevo(mpScreen);
-    } else if (dusk::tphd_active()) {
+    } else if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
         // The game re-places several of these panes every frame (paneTrans from HIO values),
         // so re-apply the Wii U layout right before drawing.
         dApplyTphdHudLayout(mpScreen);
@@ -2566,13 +2601,22 @@ void dMeter2Draw_c::draw() {
 
 #if TARGET_PC
     if (!touchControlsEnabled && field_0x738 > 0.0f) {
-        if (dusk::tphd_active()) {
-            if (dusk::game_clock::is_sim_frame()) {
-                field_0x738 += g_drawHIO.mMidnaIconPikariAnimSpeed;
-                if (field_0x738 > 28.0f) {
-                    field_0x738 = 18.0f;
-                }
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
+            // TPHD 0x02a31f70: the glow (type 3: it also plays the hint blink sound and the
+            // vibration each loop) is drawn on the 'midona' picture (meter +0x378), the L icon
+            // of the top-left Midna button, not on midona_n.
+            // CPaneMgr::getGlobalVtxCenter ignores the widescreen 'n_43' squeeze of the HD
+            // HUD, so the centre is taken from the pane's drawn global vertices (hdCenter), as
+            // for the A / B / X / Y badges.
+            J2DPane* pic = mpScreen->search(MULTI_CHAR('midona'));
+            if (pic == NULL) {
+                pic = mpButtonMidona->getPanePtr();
             }
+            const Vec c = hdCenter(pic);
+            drawPikari(c.x, c.y, &field_0x738, g_drawHIO.mMidnaIconPikariScale,
+                       g_drawHIO.mMidnaIconPikariFrontOuter, g_drawHIO.mMidnaIconPikariFrontInner,
+                       g_drawHIO.mMidnaIconPikariBackOuter, g_drawHIO.mMidnaIconPikariBackInner,
+                       g_drawHIO.mMidnaIconPikariAnimSpeed, 3);
         } else {
             drawPikari(mpButtonMidona, &field_0x738, g_drawHIO.mMidnaIconPikariScale,
                        g_drawHIO.mMidnaIconPikariFrontOuter, g_drawHIO.mMidnaIconPikariFrontInner,
@@ -3402,7 +3446,7 @@ void dMeter2Draw_c::drawLife(s16 i_maxLife, s16 i_life, f32 i_posX, f32 i_posY) 
 #if TARGET_PC
     f32 lifePosX = i_posX;
     f32 lifePosY = i_posY;
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
         // Wii U layout: the pane origin is set by dApplyTphdHudLayout, not by GC HIO offsets.
         lifePosX = 0.0f;
         lifePosY = 0.0f;
@@ -3543,7 +3587,7 @@ void dMeter2Draw_c::drawKanteraScreen(u8 i_meterType) {
 
     f32 magicPosX = field_0x5e4[i_meterType];
     f32 magicPosY = field_0x5f0[i_meterType];
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
         magicPosX = 0.0f;
         magicPosY = 0.0f;
     }
@@ -3646,7 +3690,7 @@ void dMeter2Draw_c::drawKantera(s32 i_max, DUSK_IF_ELSE(f32, s32) i_oil, f32 i_p
 #if TARGET_PC
     // Wii U HIO lantern meter scale is 1 (hdApplyWiiUHio); the frame interpolation can draw the
     // gauge before the Wii U values are applied, which left it at the GC 0.7 (smaller, off-centre).
-    const f32 lanternScale = dusk::tphd_active() ? 1.0f : g_drawHIO.mLanternMeterScale;
+    const f32 lanternScale = dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) ? 1.0f : g_drawHIO.mLanternMeterScale;
 #else
     const f32 lanternScale = g_drawHIO.mLanternMeterScale;
 #endif
@@ -3739,7 +3783,7 @@ void dMeter2Draw_c::drawOxygen(s32 i_max, DUSK_IF_ELSE(f32, s32) i_oxygen, f32 i
     field_0x5b4[2] = var_f4 * mpMagicBase->getInitSizeX();
     field_0x5c0[2] = mpMagicBase->getInitSizeY();
 #if TARGET_PC
-    const f32 oxygenScale = dusk::tphd_active() ? 1.0f : g_drawHIO.mOxygenMeterScale;  // as the lantern
+    const f32 oxygenScale = dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) ? 1.0f : g_drawHIO.mOxygenMeterScale;  // as the lantern
 #else
     const f32 oxygenScale = g_drawHIO.mOxygenMeterScale;
 #endif
@@ -3818,7 +3862,7 @@ void dMeter2Draw_c::setAlphaOxygenAnimeMax() {
 void dMeter2Draw_c::drawLightDrop(u8 i_num, u8 i_needNum, f32 i_posX, f32 i_posY, f32 i_vesselScale,
                                   f32 param_5, u8 param_6) {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
         static u64 const tuta_0[] = {
             's_00',
             's_01',
@@ -4081,7 +4125,7 @@ void dMeter2Draw_c::drawRupee(s16 i_rupeeNum) {
 
     f32 rupeeKeyPosX = g_drawHIO.mRupeeKeyPosX;
     f32 rupeeKeyPosY = g_drawHIO.mRupeeKeyPosY;
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
         rupeeKeyPosX = 0.0f;
         rupeeKeyPosY = 0.0f;
     }
@@ -5562,8 +5606,8 @@ void dMeter2Draw_c::changeTextureItemB(u8 i_itemNo) {
         var_f4 = dItem_data::getTexScale(i_itemNo) / 100.0f;
     }
 
-    field_0x6e4 = var_f4 * ((mpItemBTex[field_0x76b][0]->width * mpItemB->getInitSizeX()) / 48.0f);
-    field_0x6e8 = var_f4 * ((mpItemBTex[field_0x76b][0]->height * mpItemB->getInitSizeY()) / 48.0f);
+    field_0x6e4 = var_f4 * ((DUSK_IF_ELSE(dusk::tphd::hd_timg_width(mpItemBTex[field_0x76b][0]), mpItemBTex[field_0x76b][0]->width) * mpItemB->getInitSizeX()) / 48.0f);
+    field_0x6e8 = var_f4 * ((DUSK_IF_ELSE(dusk::tphd::hd_timg_height(mpItemBTex[field_0x76b][0]), mpItemBTex[field_0x76b][0]->height) * mpItemB->getInitSizeY()) / 48.0f);
     field_0x6dc = (mpItemB->getInitSizeX() - field_0x6e4) * 0.5f;
     field_0x6e0 = (mpItemB->getInitSizeY() - field_0x6e8) * 0.5f;
     mpItemB->resize(field_0x6e4, field_0x6e8);
@@ -5605,10 +5649,10 @@ void dMeter2Draw_c::changeTextureItemXY(int i_no, u8 i_itemNo) {
 
     field_0x6c4[i_no] =
         var_f4 *
-        ((mpItemXYTex[i_no][field_0x76c[i_no]][0]->width * mpItemXY[i_no]->getInitSizeX()) / 48.0f);
+        ((DUSK_IF_ELSE(dusk::tphd::hd_timg_width(mpItemXYTex[i_no][field_0x76c[i_no]][0]), mpItemXYTex[i_no][field_0x76c[i_no]][0]->width) * mpItemXY[i_no]->getInitSizeX()) / 48.0f);
     field_0x6d0[i_no] =
         var_f4 *
-        ((mpItemXYTex[i_no][field_0x76c[i_no]][0]->height * mpItemXY[i_no]->getInitSizeY()) /
+        ((DUSK_IF_ELSE(dusk::tphd::hd_timg_height(mpItemXYTex[i_no][field_0x76c[i_no]][0]), mpItemXYTex[i_no][field_0x76c[i_no]][0]->height) * mpItemXY[i_no]->getInitSizeY()) /
          48.0f);
     field_0x6ac[i_no] = (mpItemXY[i_no]->getInitSizeX() - field_0x6c4[i_no]) * 0.5f;
     field_0x6b8[i_no] = (mpItemXY[i_no]->getInitSizeY() - field_0x6d0[i_no]) * 0.5f;
@@ -5781,7 +5825,7 @@ void dMeter2Draw_c::drawKanteraMeter(u8 i_button, f32 i_alphaRate) {
 
 #if TARGET_PC
     const f32 oilUserScale = dGetUserHudScale();
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Hud)) {
         // Wii U dMeter2Draw_c::drawKanteraMeter (RPX 0x02a3621c): the gauge layout
         // (zelda_kantera_icon_mater.blo, kan_m_n is 'n_43') is placed at
         //   x = centre of the item pane in TV ortho units + 9 + {-87.5, -97, -81, -81}[button]

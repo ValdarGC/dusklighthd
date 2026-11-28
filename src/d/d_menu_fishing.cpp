@@ -4,6 +4,7 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_fishing.h"
 #include "JSystem/J2DGraph/J2DTextBox.h"
@@ -207,7 +208,7 @@ dMenu_Fishing_c::~dMenu_Fishing_c() {
 
 void dMenu_Fishing_c::_create() {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing)) {
         s_tphdFishing.mpDrawCursor = JKR_NEW dSelect_cursor_c(2, 1.0f, g_tphdMain2DRevoArchive);
         s_tphdFishing.mpDrawCursor->setParam(1.0f, 1.0f, 0.1f, 0.7f, 0.7f);
         s_tphdFishing.mpDrawCursor->setAlphaRate(0.0f);
@@ -248,7 +249,7 @@ void dMenu_Fishing_c::_draw() {
         }
 
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing)) {
             // RPX 0x029cf404: black backdrop, journal, A/B icons, then the cursor.
             dusk::tphd::drawRevoScreen(mpScreen, grafPort);
             dusk::tphd::drawRevoIconScreen(mpIconScreen, grafPort);
@@ -276,7 +277,7 @@ bool dMenu_Fishing_c::isSync() {
 
 void dMenu_Fishing_c::init() {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing)) {
         // RPX 0x029ced70: only the fish caught at least once are on the page.
         for (int i = 0; i < 6; i++) {
             if (mpFishParent[i] != NULL) {
@@ -332,7 +333,7 @@ void dMenu_Fishing_c::init() {
 int dMenu_Fishing_c::_open() {
     if (mpMount == NULL) {
 #if TARGET_PC
-        const char* arcPath = dusk::tphd_active() ? "/res/LayoutRevo/fishresR.arc"
+        const char* arcPath = dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing) ? "/res/LayoutRevo/fishresR.arc"
                                                   : "/res/Layout/fishres.arc";
         mpMount = mDoDvdThd_mountArchive_c::create(arcPath, 0, NULL);
 #else
@@ -360,7 +361,7 @@ int dMenu_Fishing_c::_open() {
         mpParent->scale(1.0f, 1.0f);
         mpParent->setAlphaRate(1.0f);
 #if TARGET_PC
-        if (dusk::tphd_active() && s_tphdFishing.mpDrawCursor != NULL) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing) && s_tphdFishing.mpDrawCursor != NULL) {
             setCursorPos(s_tphdFishing.mSelectedFish);
             s_tphdFishing.mpDrawCursor->setAlphaRate(1.0f);
             s_tphdFishing.mpDrawCursor->setScale(1.0f);
@@ -374,7 +375,7 @@ int dMenu_Fishing_c::_open() {
         mpParent->scale(div, div);
         mpParent->setAlphaRate(div);
 #if TARGET_PC
-        if (dusk::tphd_active() && s_tphdFishing.mpDrawCursor != NULL) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing) && s_tphdFishing.mpDrawCursor != NULL) {
             setCursorPos(s_tphdFishing.mSelectedFish);
             s_tphdFishing.mpDrawCursor->setAlphaRate(div);
             s_tphdFishing.mpDrawCursor->setScale(div);
@@ -393,7 +394,7 @@ int dMenu_Fishing_c::_close() {
         mpParent->scale(0.0f, 0.0f);
         mpParent->setAlphaRate(0.0f);
 #if TARGET_PC
-        if (dusk::tphd_active() && s_tphdFishing.mpDrawCursor != NULL) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing) && s_tphdFishing.mpDrawCursor != NULL) {
             s_tphdFishing.mpDrawCursor->setAlphaRate(0.0f);
             s_tphdFishing.mpDrawCursor->setScale(0.0f);
         }
@@ -404,7 +405,7 @@ int dMenu_Fishing_c::_close() {
         mpParent->scale(div, div);
         mpParent->setAlphaRate(div);
 #if TARGET_PC
-        if (dusk::tphd_active() && s_tphdFishing.mpDrawCursor != NULL) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing) && s_tphdFishing.mpDrawCursor != NULL) {
             s_tphdFishing.mpDrawCursor->setAlphaRate(div);
             s_tphdFishing.mpDrawCursor->setScale(div);
         }
@@ -421,7 +422,7 @@ void dMenu_Fishing_c::wait_init() {
 
 void dMenu_Fishing_c::wait_move() {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing)) {
         if (mDoGph_gInf_c::getFader()->getStatus() == 1) {
             if (mDoCPd_c::getTrigB(PAD_1)) {
                 mStatus = READY_CLOSE;
@@ -536,7 +537,7 @@ void dMenu_Fishing_c::screenSetBase() {
     mpParent->setAlphaRate(0.0f);
 
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing)) {
         static const u64 fish_cells[6] = {
             MULTI_CHAR('N_fish_6'), MULTI_CHAR('N_fish_5'), MULTI_CHAR('N_fish_3'),
             MULTI_CHAR('N_fish_1'), MULTI_CHAR('N_fish_2'), MULTI_CHAR('N_fish_4'),
@@ -701,35 +702,35 @@ void dMenu_Fishing_c::screenSetBase() {
     for (int i = 0; i < MAX_FINDABLE_FISHES; i++) {
         field_0x10c[1][i] = (J2DTextBox*)mpScreen->search(size_1[i]);
         field_0x10c[1][i]->setFont(mDoExt_getSubFont());
-        field_0x10c[1][i]->setString(0x20, "");
+        field_0x10c[1][i]->setString(DUSK_IF_ELSE(0x100, 0x20), "");
 
         field_0x16c[1][i] = (J2DTextBox*)mpScreen->search(size_unit_1[i]);
         field_0x16c[1][i]->setFont(mDoExt_getSubFont());
-        field_0x16c[1][i]->setString(0x20, "");
+        field_0x16c[1][i]->setString(DUSK_IF_ELSE(0x100, 0x20), "");
 
         field_0x13c[1][i] = (J2DTextBox*)mpScreen->search(count_1[i]);
         field_0x13c[1][i]->setFont(mDoExt_getSubFont());
-        field_0x13c[1][i]->setString(0x20, "");
+        field_0x13c[1][i]->setString(DUSK_IF_ELSE(0x100, 0x20), "");
 
         field_0x19c[1][i] = (J2DTextBox*)mpScreen->search(count_unit_1[i]);
         field_0x19c[1][i]->setFont(mDoExt_getSubFont());
-        field_0x19c[1][i]->setString(0x20, "");
+        field_0x19c[1][i]->setString(DUSK_IF_ELSE(0x100, 0x20), "");
 
         mpFishNameString[i] = (J2DTextBox*)mpScreen->search(name_0[i]);
-        IF_DUSK_BLOCK(dusk::version::isGcn() && !dusk::tphd_active())
+        IF_DUSK_BLOCK(dusk::version::isGcn() && !dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing))
         mpScreen->search(fname_0[i])->hide();
         IF_DUSK_BLOCK_END
         mpFishNameString[i]->setFont(mDoExt_getSubFont());
-        mpFishNameString[i]->setString(0x20, "");
+        mpFishNameString[i]->setString(DUSK_IF_ELSE(0x100, 0x20), "");
         dMeter2Info_getStringKanji(name_id[i], mpFishNameString[i]->getStringPtr(), NULL);
     }
     mpInfoLargestString = (J2DTextBox*)mpScreen->search(MULTI_CHAR('inf_size'));
     mpInfoNumCaughtString = (J2DTextBox*)mpScreen->search(MULTI_CHAR('inf_cou'));
     mpInfoLargestString->setFont(mDoExt_getMesgFont());
     mpInfoNumCaughtString->setFont(mDoExt_getMesgFont());
-    mpInfoLargestString->setString(0x20, "");
+    mpInfoLargestString->setString(DUSK_IF_ELSE(0x100, 0x20), "");
     dMeter2Info_getStringKanji(0x59f, mpInfoLargestString->getStringPtr(), NULL); // "Largest"
-    mpInfoNumCaughtString->setString(0x20, "");
+    mpInfoNumCaughtString->setString(DUSK_IF_ELSE(0x100, 0x20), "");
     dMeter2Info_getStringKanji(0x5a0, mpInfoNumCaughtString->getStringPtr(), NULL); // "No. Caught"
 }
 
@@ -739,7 +740,7 @@ void dMenu_Fishing_c::screenSetDoIcon() {
 
     mpIconScreen = JKR_NEW J2DScreen();
 #if TARGET_PC
-    const char* iconBlo = dusk::tphd_active() ? "zelda_collect_soubi_do_icon_parts_revo.blo"
+    const char* iconBlo = dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing) ? "zelda_collect_soubi_do_icon_parts_revo.blo"
                                               : "zelda_collect_soubi_do_icon_parts.blo";
     mpIconScreen->setPriority(iconBlo, 0x20000, mpArchive);
 #else
@@ -751,7 +752,7 @@ void dMenu_Fishing_c::screenSetDoIcon() {
     }
     dPaneClass_showNullPane(mpIconScreen);
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing)) {
         dusk::tphd::setupRevoButtonText(mpIconScreen);
     }
 #endif
@@ -760,18 +761,18 @@ void dMenu_Fishing_c::screenSetDoIcon() {
         mpBButtonString[i] = (J2DTextBox*)mpIconScreen->search(text_b_tag[i]);
         if (mpAButtonString[i] != NULL) {
             mpAButtonString[i]->setFont(mDoExt_getMesgFont());
-            mpAButtonString[i]->setString(0x20, "");
+            mpAButtonString[i]->setString(DUSK_IF_ELSE(0x100, 0x20), "");
         }
         if (mpBButtonString[i] != NULL) {
             mpBButtonString[i]->setFont(mDoExt_getMesgFont());
-            mpBButtonString[i]->setString(0x20, "");
+            mpBButtonString[i]->setString(DUSK_IF_ELSE(0x100, 0x20), "");
         }
     }
 }
 
 void dMenu_Fishing_c::setAButtonString(u16 i_stringID) {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing)) {
         dusk::tphd::setRevoButtonText(mpIconScreen, i_stringID, true);
         return;
     }
@@ -793,7 +794,7 @@ void dMenu_Fishing_c::setAButtonString(u16 i_stringID) {
 
 void dMenu_Fishing_c::setBButtonString(u16 i_stringID) {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing)) {
         dusk::tphd::setRevoButtonText(mpIconScreen, i_stringID, false);
         return;
     }
@@ -1031,7 +1032,7 @@ void dMenu_Fishing_c::setFishParam(int i_fishIdx, u16 i_fishCount, u8 i_fishSize
 
 void dMenu_Fishing_c::setHIO(bool i_useHIO) {
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Fishing)) {
         return;
     }
 #endif

@@ -1,4 +1,6 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdAssetLayer.hpp"
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_map_common.h"
 #include "d/d_com_inf_game.h"
@@ -446,7 +448,7 @@ void dMenuMapCommon_c::drawIcon(f32 i_posX, f32 i_posY, f32 param_3, f32 param_4
 #if TARGET_PC
                     // TPHD field map: the Wii U draws the portal reticle with the screen stretch
                     // (wider than tall, ~93x74 px vs the GC 83x85 at 1080p).
-                    if (dusk::tphd_active() && mpPortalIcon != NULL) {
+                    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FieldMap) && mpPortalIcon != NULL) {
                         const f32 sx = dusk::tphd::subscreenScaleX();
                         const f32 min_x = dusk::tphd::revoMinX();
                         mpDrawCursor->setDrawStretch(sx, min_x);
@@ -513,7 +515,10 @@ void dMenuMapCommon_c::drawIcon(f32 i_posX, f32 i_posY, f32 param_3, f32 param_4
                              icon_size_x, icon_size_y, false, false, false);
             }
 #endif
-            else if (mPictures[mIconInfo[info_idx].icon_no] != NULL) {
+            // PC: the TPHD-only icons (ICON_HD_*) have no picture with the GC archive (their
+            // textures only exist in the Wii U one): never index mPictures past ICON_MAX_e.
+            else if (IF_DUSK(mIconInfo[info_idx].icon_no < ICON_MAX_e &&)
+                     mPictures[mIconInfo[info_idx].icon_no] != NULL) {
                 f32 icon_pos_x = mIconInfo[info_idx].pos_x;
                 f32 icon_pos_y = mIconInfo[info_idx].pos_y;
                 f32 icon_size_x = getIconSizeX(mIconInfo[info_idx].icon_no);
@@ -813,7 +818,7 @@ static f32 hdMapIconSize(dMenuMapCommon_c* i_this, u8 i_iconNo, f32 i_tableSize,
     if (J2DPicture* pic = hdMapIconPic(i_this, i_iconNo)) {
         if (const JUTTexture* tex = pic->getTexture(1)) {
             if (const ResTIMG* timg = tex->getTexInfo()) {
-                base = i_y ? (f32)timg->height : (f32)timg->width;
+                base = i_y ? (f32)dusk::tphd::hd_timg_height(timg) : (f32)dusk::tphd::hd_timg_width(timg);
             }
         }
     }

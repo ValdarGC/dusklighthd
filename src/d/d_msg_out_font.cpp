@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include <unordered_map>
 
 #include "JSystem/J2DGraph/J2DTextBox.h"
 #include "JSystem/JUtility/JUTTexture.h"
@@ -43,6 +44,27 @@ void COutFontSet_c::drawFont(J2DTextBox* i_textbox, u8 i_type, f32 i_posX, f32 i
     mType = i_type;
 }
 
+#if TARGET_PC
+namespace {
+struct OutFontExtra {
+    J2DPicture* pane[OUTFONT_PANE_NUM - 70] = {};
+    f32 blend[OUTFONT_PANE_NUM - 70] = {};
+};
+std::unordered_map<const COutFont_c*, OutFontExtra>& outFontExtras() {
+    static std::unordered_map<const COutFont_c*, OutFontExtra> s_map;
+    return s_map;
+}
+}  // namespace
+
+J2DPicture*& COutFont_c::paneRef(int i_no) {
+    return i_no < 70 ? mpPane[i_no] : outFontExtras()[this].pane[i_no - 70];
+}
+
+f32& COutFont_c::blendRef(int i_no) {
+    return i_no < 70 ? field_0x1b4[i_no] : outFontExtras()[this].blend[i_no - 70];
+}
+#endif
+
 COutFont_c::COutFont_c(u8 param_0) {
     field_0x242 = param_0;
 
@@ -51,8 +73,8 @@ COutFont_c::COutFont_c(u8 param_0) {
     }
 
     for (int i = 0; i < OUTFONT_PANE_NUM; i++) {
-        mpPane[i] = NULL;
-        field_0x1b4[i] = 0;
+        DUSK_IF_ELSE(paneRef(i), mpPane[i]) = NULL;
+        DUSK_IF_ELSE(blendRef(i), field_0x1b4[i]) = 0;
     }
 
     mAlphaRatio = 0.0f;
@@ -72,12 +94,15 @@ COutFont_c::~COutFont_c() {
         field_0x240 = 0;
 
         for (int i = 0; i < OUTFONT_PANE_NUM; i++) {
-            if (mpPane[i] != NULL) {
-                JKR_DELETE(mpPane[i]);
-                mpPane[i] = NULL;
+            if (DUSK_IF_ELSE(paneRef(i), mpPane[i]) != NULL) {
+                JKR_DELETE(DUSK_IF_ELSE(paneRef(i), mpPane[i]));
+                DUSK_IF_ELSE(paneRef(i), mpPane[i]) = NULL;
             }
         }
     }
+#if TARGET_PC
+    outFontExtras().erase(this);
+#endif
 
     if (dComIfGp_getExpHeap2D() == NULL) {
         dComIfGp_getItemIconArchive()->removeResourceAll();
@@ -86,7 +111,7 @@ COutFont_c::~COutFont_c() {
 
 void COutFont_c::setPane(J2DPicture* i_pic) {
     for (int i = 0; i < OUTFONT_PANE_NUM; i++) {
-        mpPane[i] = i_pic;
+        DUSK_IF_ELSE(paneRef(i), mpPane[i]) = i_pic;
         i_pic++;
     }
 
@@ -100,7 +125,7 @@ void COutFont_c::createPane() {
 #if TARGET_PC
         // The Wii U icons 70..77 only exist in the TPHD main2DR archive.
         if (i >= 70 && !dusk::tphd_active()) {
-            mpPane[i] = NULL;
+            DUSK_IF_ELSE(paneRef(i), mpPane[i]) = NULL;
             continue;
         }
 #endif
@@ -117,23 +142,23 @@ void COutFont_c::createPane() {
             }
         }
 
-        mpPane[i] = JKR_NEW J2DPicture(img);
+        DUSK_IF_ELSE(paneRef(i), mpPane[i]) = JKR_NEW J2DPicture(img);
         switch (i) {
         case 0:
             if (!dusk::tphd_active()) {
-                mpPane[i]->setBlackWhite(JUtility::TColor(255, 255, 255, 0),
+                DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(255, 255, 255, 0),
                                          JUtility::TColor(98, 163, 46, 255));
             }
             break;
         case 1:
             if (!dusk::tphd_active()) {
-                mpPane[i]->setBlackWhite(JUtility::TColor(255, 255, 255, 0),
+                DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(255, 255, 255, 0),
                                          JUtility::TColor(200, 39, 39, 255));
             }
             break;
         case 2:
             if (!dusk::tphd_active()) {
-                mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                          JUtility::TColor(255, 200, 50, 255));
             }
             break;
@@ -144,17 +169,17 @@ void COutFont_c::createPane() {
         case 8:
             if (!dusk::tphd_active()) {
                 if (field_0x242 == 0x1) {
-                    mpPane[i]->setBlackWhite(JUtility::TColor(255, 255, 255, 0),
+                    DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(255, 255, 255, 0),
                                              JUtility::TColor(120, 120, 120, 255));
                 } else {
-                    mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                              JUtility::TColor(200, 200, 200, 255));
                 }
             }
             break;
         case 7:
             if (!dusk::tphd_active()) {
-                mpPane[i]->setBlackWhite(JUtility::TColor(255, 255, 255, 0),
+                DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(255, 255, 255, 0),
                                          JUtility::TColor(80, 70, 165, 255));
             }
             break;
@@ -174,63 +199,63 @@ void COutFont_c::createPane() {
                     img = (ResTIMG*)dComIfGp_getMain2DArchive()->getResource('TIMG', "font_48_02.bti");
                 }
                 if (img != NULL) {
-                    mpPane[i]->append(img, 1.0f);
-                    mpPane[i]->setBlendRatio(1.0f, 0.0f);
+                    DUSK_IF_ELSE(paneRef(i), mpPane[i])->append(img, 1.0f);
+                    DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlendRatio(1.0f, 0.0f);
                 }
             } else {
                 img = (ResTIMG*)dComIfGp_getMain2DArchive()->getResource('TIMG', "font_07_02.bti");
-                mpPane[i]->append(img, 1.0f);
-                mpPane[i]->setBlendRatio(1.0f, 0.0f);
-                mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                DUSK_IF_ELSE(paneRef(i), mpPane[i])->append(img, 1.0f);
+                DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlendRatio(1.0f, 0.0f);
+                DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                          JUtility::TColor(200, 200, 200, 255));
             }
             break;
         case 0x14:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(220, 50, 50, 255));
             break;
         case 0x15:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 200, 50, 255));
             break;
         case 0x16:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 100, 0, 255));
             break;
         case 0x17:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(0, 255, 180, 255));
             break;
         case 0x18:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x19:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(170, 255, 255, 255));
             break;
         case 0x1a:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 255, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 255, 0),
                                      JUtility::TColor(30, 50, 120, 255));
             break;
         case 0x1b:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 50, 50, 255));
             break;
         case 0x1c:
         case 0x2b:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x2a:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0), JUtility::TColor(0, 0, 0, 255));
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0), JUtility::TColor(0, 0, 0, 255));
             break;
         case 0x1d:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 80, 80, 255));
             break;
         case 0x1e:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             field_0x1ac = (f32)img->width / (f32)img->height;
             field_0x1b0 = 1.0f;
@@ -245,11 +270,11 @@ void COutFont_c::createPane() {
         case 0x26:
         case 0x27:
         case 0x28:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x29:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x2c:
@@ -261,14 +286,14 @@ void COutFont_c::createPane() {
         case 0x39:
         case 0x3a:
         case 0x3d:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x30:
             img = (ResTIMG*)dComIfGp_getMain2DArchive()->getResource('TIMG', "font_20.bti");
-            mpPane[i]->append(img, 1.0f);
-            mpPane[i]->setBlendRatio(1.0f, 0.0f);
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->append(img, 1.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlendRatio(1.0f, 0.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x31:
@@ -278,13 +303,13 @@ void COutFont_c::createPane() {
         case 0x43:
         case 0x44:
             img = (ResTIMG*)dComIfGp_getMain2DArchive()->getResource('TIMG', "font_21.bti");
-            mpPane[i]->append(img, 1.0f);
-            mpPane[i]->setBlendRatio(1.0f, 0.0f);
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->append(img, 1.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlendRatio(1.0f, 0.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x33:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(190, 190, 190, 255));
             break;
         case 0x34:
@@ -292,32 +317,32 @@ void COutFont_c::createPane() {
         case 0x36:
         case 0x3f:
         case 0x40:
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x3b:
             img = (ResTIMG*)dComIfGp_getMain2DArchive()->getResource('TIMG', "font_30.bti");
-            mpPane[i]->append(img, 1.0f);
-            mpPane[i]->setBlendRatio(1.0f, 0.0f);
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->append(img, 1.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlendRatio(1.0f, 0.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x3c:
             img = (ResTIMG*)dComIfGp_getMain2DArchive()->getResource('TIMG', "font_31.bti");
-            mpPane[i]->append(img, 1.0f);
-            mpPane[i]->setBlendRatio(1.0f, 0.0f);
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->append(img, 1.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlendRatio(1.0f, 0.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x3e:
             img = (ResTIMG*)dComIfGp_getMain2DArchive()->getResource('TIMG', "font_34.bti");
-            mpPane[i]->append(img, 1.0f);
-            mpPane[i]->setBlendRatio(1.0f, 0.0f);
-            mpPane[i]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->append(img, 1.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlendRatio(1.0f, 0.0f);
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         case 0x45:
-            mpPane[i]->setBlackWhite(JUtility::TColor(166, 12, 0, 0),
+            DUSK_IF_ELSE(paneRef(i), mpPane[i])->setBlackWhite(JUtility::TColor(166, 12, 0, 0),
                                      JUtility::TColor(255, 255, 255, 255));
             break;
         }
@@ -356,14 +381,14 @@ void COutFont_c::draw(J2DTextBox* i_textbox, f32 param_1, f32 param_2, f32 param
     DUSK_IF_ELSE(f32, s16) sp256[OUTFONT_PANE_NUM];
 
     for (int i = 0; i < OUTFONT_PANE_NUM; i++) {
-        sp256[i] = field_0x1b4[i];
+        sp256[i] = DUSK_IF_ELSE(blendRef(i), field_0x1b4[i]);
     }
 
     for (int i = 0; i < 35; i++) {
         u8 type = mpOfs[i]->getType();
         J2DTextBox* tbox = mpOfs[i]->getTextBoxPtr();
 
-        if (i_textbox == tbox && type != OUTFONT_TYPE_NONE && mpPane[type] != NULL) {
+        if (i_textbox == tbox && type != OUTFONT_TYPE_NONE && DUSK_IF_ELSE(paneRef(type), mpPane[type]) != NULL) {
             f32 scale_x = 1.0f;
             f32 scale_y = 1.0f;
 
@@ -379,42 +404,42 @@ void COutFont_c::draw(J2DTextBox* i_textbox, f32 param_1, f32 param_2, f32 param
             f32 sizeX = scale_x * mpOfs[i]->getSizeX();
             f32 sizeY = scale_y * mpOfs[i]->getSizeY();
 
-            if (mpPane[type] != NULL) {
-                mpPane[type]->setAlpha(mAlphaRatio * mpOfs[i]->getAlpha());
+            if (DUSK_IF_ELSE(paneRef(type), mpPane[type]) != NULL) {
+                DUSK_IF_ELSE(paneRef(type), mpPane[type])->setAlpha(mAlphaRatio * mpOfs[i]->getAlpha());
 
                 switch (type) {
                 case 10:
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(0, 0, 0, 255));
-                    mpPane[type]->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, true);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, true);
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, true);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, true);
                     break;
                 case 11:
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(0, 0, 0, 255));
-                    mpPane[type]->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, true, true);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, true, true);
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, true, true);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, true, true);
                     break;
                 case 29:
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(0, 0, 0, 255));
-                    mpPane[type]->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, true, true);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, true, true);
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(255, 80, 80, 255));
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, true, true);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, true, true);
                     break;
                 case 12:
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(0, 0, 0, 255));
-                    mpPane[type]->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, true, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, true, false);
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, true, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, true, false);
                     break;
                 case 5:
                 case 6: {
@@ -433,201 +458,201 @@ void COutFont_c::draw(J2DTextBox* i_textbox, f32 param_1, f32 param_2, f32 param
                     posY += 1.0f;
                     sizeY -= 3.0f;
 #endif
-                    JUtility::TColor black = mpPane[type]->getBlack();
-                    JUtility::TColor white = mpPane[type]->getWhite();
+                    JUtility::TColor black = DUSK_IF_ELSE(paneRef(type), mpPane[type])->getBlack();
+                    JUtility::TColor white = DUSK_IF_ELSE(paneRef(type), mpPane[type])->getWhite();
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(0, 0, 0, 255));
-                    mpPane[type]->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, false);
 
-                    mpPane[type]->setBlackWhite(black, white);
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(black, white);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 }
                 case 9:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 80.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 80.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 80) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 80) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        setBlendAnime(mpPane[type], field_0x1b4[type]);
+                        setBlendAnime(DUSK_IF_ELSE(paneRef(type), mpPane[type]), DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]));
                     }
 
-                    if (field_0x1b4[type] < 20) {
-                        mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, true);
-                    } else if (field_0x1b4[type] < 40) {
-                        mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
-                    } else if (field_0x1b4[type] < 60) {
-                        mpPane[type]->draw(posX, posY, sizeX, sizeY, true, true, true);
+                    if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) < 20) {
+                        DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, true);
+                    } else if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) < 40) {
+                        DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    } else if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) < 60) {
+                        DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, true, true, true);
                     } else {
-                        mpPane[type]->draw(posX, posY, sizeX, sizeY, true, true, false);
+                        DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, true, true, false);
                     }
                     break;
                 case 14:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 20.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 20.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 20) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 20) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        setBlendAnime(mpPane[type], field_0x1b4[type]);
+                        setBlendAnime(DUSK_IF_ELSE(paneRef(type), mpPane[type]), DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]));
                     }
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, true);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, true);
                     break;
                 case 15:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 20.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 20.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 20) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 20) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        setBlendAnime(mpPane[type], field_0x1b4[type]);
+                        setBlendAnime(DUSK_IF_ELSE(paneRef(type), mpPane[type]), DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]));
                     }
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, true, true, true);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, true, true, true);
                     break;
                 case 16:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 20.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 20.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 20) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 20) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        setBlendAnime(mpPane[type], field_0x1b4[type]);
+                        setBlendAnime(DUSK_IF_ELSE(paneRef(type), mpPane[type]), DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]));
                     }
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 17:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 20.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 20.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 20) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 20) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        setBlendAnime(mpPane[type], field_0x1b4[type]);
+                        setBlendAnime(DUSK_IF_ELSE(paneRef(type), mpPane[type]), DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]));
                     }
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, true, true, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, true, true, false);
                     break;
                 case 18:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 40.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 40.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 40) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 40) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        setBlendAnime(mpPane[type], field_0x1b4[type]);
+                        setBlendAnime(DUSK_IF_ELSE(paneRef(type), mpPane[type]), DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]));
                     }
 
-                    if (field_0x1b4[type] < 20) {
-                        mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, true);
+                    if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) < 20) {
+                        DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, true);
                     } else {
-                        mpPane[type]->draw(posX, posY, sizeX, sizeY, true, true, true);
+                        DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, true, true, true);
                     }
                     break;
                 case 19:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 40.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 40.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 40) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 40) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        setBlendAnime(mpPane[type], field_0x1b4[type]);
+                        setBlendAnime(DUSK_IF_ELSE(paneRef(type), mpPane[type]), DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]));
                     }
 
-                    if (field_0x1b4[type] < 20) {
-                        mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) < 20) {
+                        DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     } else {
-                        mpPane[type]->draw(posX, posY, sizeX, sizeY, true, true, false);
+                        DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, true, true, false);
                     }
                     break;
                 case 13:
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(0, 0, 0, 255));
-                    mpPane[type]->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, false);
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 24:
                 case 27:
                 case 28:
                 case 43:
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 42:
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 20:
                 case 21:
                 case 22:
 #if TARGET_PC
-                    dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 28.0f);
+                    dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 28.0f);
 #else
-                    field_0x1b4[type]++;
-                    if (field_0x1b4[type] >= 28) {
-                        field_0x1b4[type] = 0;
+                    DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                    if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 28) {
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                     }
 #endif
-                    mpPane[type]->rotate(0.5f * sizeX, 0.5f * sizeY, ROTATE_Z,
-                                         (360.0f * (f32)field_0x1b4[type]) / 28.0f);
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->rotate(0.5f * sizeX, 0.5f * sizeY, ROTATE_Z,
+                                         (360.0f * (f32)DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) / 28.0f);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 25:  // some issues in here, 2020
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 18.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 18.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 18) {
-                            field_0x1b4[type] -= 18;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 18) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) -= 18;
                         }
 #endif
                     }
 
                     f32 alpha;
-                    if (field_0x1b4[type] < 9) {
-                        alpha = 50.0f + 205.0f * (field_0x1b4[type] / 9.0f);
+                    if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) < 9) {
+                        alpha = 50.0f + 205.0f * (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) / 9.0f);
                     } else {
-                        alpha = 50.0f + 205.0f * ((18.0f - field_0x1b4[type]) / 9.0f);
+                        alpha = 50.0f + 205.0f * ((18.0f - DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) / 9.0f);
                     }
 
-                    mpPane[26]->setAlpha(alpha * mAlphaRatio);
-                    mpPane[26]->draw(
+                    DUSK_IF_ELSE(paneRef(26), mpPane[26])->setAlpha(alpha * mAlphaRatio);
+                    DUSK_IF_ELSE(paneRef(26), mpPane[26])->draw(
                         posX - 0.5f * ((g_MsgObject_HIO_c.mPortalIconScale - 1.0f) * sizeX),
                         posY - 0.5f * ((g_MsgObject_HIO_c.mPortalIconScale - 1.0f) * sizeY),
                         sizeX * g_MsgObject_HIO_c.mPortalIconScale,
                         sizeY * g_MsgObject_HIO_c.mPortalIconScale, false, false, false);
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 26:
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 30:
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(255, 255, 255, 255));
-                    mpPane[type]->draw(posX + (0.5f * (sizeX * (1.0f - field_0x1ac))),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX + (0.5f * (sizeX * (1.0f - field_0x1ac))),
                                        posY + (0.5f * (sizeY * (1.0f - field_0x1b0))),
                                        sizeX * field_0x1ac, sizeY * field_0x1b0, false, false,
                                        false);
@@ -642,25 +667,25 @@ void COutFont_c::draw(J2DTextBox* i_textbox, f32 param_1, f32 param_2, f32 param
                 case 38:
                 case 39:
                 case 40:
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0), mpOfs[i]->getColor());
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 41:
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 44:
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(0, 0, 0, 255));
-                    mpPane[type]->draw(2.0f + posX, 2.0f + ((posY + -3.0f) - 4.0f), sizeX,
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(2.0f + posX, 2.0f + ((posY + -3.0f) - 4.0f), sizeX,
                                        sizeY * 1.25f, false, false, false);
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(255, 255, 255, 255));
-                    mpPane[type]->draw(posX, (posY + -3.0f) - 4.0f, sizeX, sizeY * 1.25f, false,
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, (posY + -3.0f) - 4.0f, sizeX, sizeY * 1.25f, false,
                                        false, false);
                     break;
                 case 45:
-                    mpPane[type]->draw(posX, (posY + -3.0f) - 4.0f, sizeX, sizeY * 1.25f, false,
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, (posY + -3.0f) - 4.0f, sizeX, sizeY * 1.25f, false,
                                        false, false);
                     break;
                 case 46:
@@ -671,7 +696,7 @@ void COutFont_c::draw(J2DTextBox* i_textbox, f32 param_1, f32 param_2, f32 param
                 case 58:
                 case 61:
                 case 69:
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 49:
                 case 50:
@@ -679,85 +704,85 @@ void COutFont_c::draw(J2DTextBox* i_textbox, f32 param_1, f32 param_2, f32 param
                 case 66:
                 case 67:
                 case 68:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 40.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 40.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 40) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 40) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        setBlendAnime(mpPane[type], field_0x1b4[type]);
+                        setBlendAnime(DUSK_IF_ELSE(paneRef(type), mpPane[type]), DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]));
                     }
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(0, 0, 0, 255));
-                    mpPane[type]->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, false);
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(255, 255, 255, 255));
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 48:
                 case 59:
                 case 60:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 40.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 40.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 40) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 40) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        setBlendAnime(mpPane[type], field_0x1b4[type]);
+                        setBlendAnime(DUSK_IF_ELSE(paneRef(type), mpPane[type]), DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]));
                     }
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 62:
-                    if (sp256[type] == field_0x1b4[type]) {
+                    if (sp256[type] == DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])) {
 #if TARGET_PC
-                        dusk::vdt::advance_looping_frame(field_0x1b4[type], 1.0f, 10.0f);
+                        dusk::vdt::advance_looping_frame(DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]), 1.0f, 10.0f);
 #else
-                        field_0x1b4[type]++;
-                        if (field_0x1b4[type] >= 10) {
-                            field_0x1b4[type] = 0;
+                        DUSK_IF_ELSE(blendRef(type), field_0x1b4[type])++;
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) >= 10) {
+                            DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) = 0;
                         }
 #endif
-                        if (field_0x1b4[type] < 5) {
-                            mpPane[type]->setBlendRatio(1.0f, 0.0f);
+                        if (DUSK_IF_ELSE(blendRef(type), field_0x1b4[type]) < 5) {
+                            DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlendRatio(1.0f, 0.0f);
                         } else {
-                            mpPane[type]->setBlendRatio(0.0f, 1.0f);
+                            DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlendRatio(0.0f, 1.0f);
                         }
                     }
 
-                    mpPane[type]->draw(posX, -3.0f + posY, sizeX, 1.25f * sizeY, false, false,
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, -3.0f + posY, sizeX, 1.25f * sizeY, false, false,
                                        false);
                     break;
 #if TARGET_PC
                 case 76:
                     // Wii U draw 0x02a6da9c: font_nfc takes the colours of the text box.
-                    mpPane[type]->setBlackWhite(
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(
                         JUtility::TColor(i_textbox->getGradColor().r, i_textbox->getGradColor().g,
                                          i_textbox->getGradColor().b, 0),
                         i_textbox->getCharColor());
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 case 77:
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
 #endif
                 default:
-                    JUtility::TColor black = mpPane[type]->getBlack();
-                    JUtility::TColor white = mpPane[type]->getWhite();
+                    JUtility::TColor black = DUSK_IF_ELSE(paneRef(type), mpPane[type])->getBlack();
+                    JUtility::TColor white = DUSK_IF_ELSE(paneRef(type), mpPane[type])->getWhite();
 
-                    mpPane[type]->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(JUtility::TColor(0, 0, 0, 0),
                                                 JUtility::TColor(0, 0, 0, 255));
-                    mpPane[type]->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(2.0f + posX, 2.0f + posY, sizeX, sizeY, false, false, false);
 
-                    mpPane[type]->setBlackWhite(black, white);
-                    mpPane[type]->draw(posX, posY, sizeX, sizeY, false, false, false);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->setBlackWhite(black, white);
+                    DUSK_IF_ELSE(paneRef(type), mpPane[type])->draw(posX, posY, sizeX, sizeY, false, false, false);
                     break;
                 }
             }

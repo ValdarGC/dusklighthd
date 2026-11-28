@@ -735,20 +735,6 @@ public:
 #if PLATFORM_GCN
     /* 0x2378 */ J2DPicture* mpFadePict;
     #endif
-#ifdef TARGET_PC
-    J2DScreen* mpTphdIconScr = NULL;
-    dMenu_Stamp_c* mpTphdStamp = NULL;
-    STControl* mpTphdStampStick = NULL;
-    JKRExpHeap* mpTphdStampHeap = NULL;
-    u8 mTphdStampNum[3] = {0, 0, 0};
-    bool mTphdBackToTitle = false;
-    bool isTphdBackToTitle() const { return mTphdBackToTitle; }
-    void tphdEraseConfirmOut();
-    void tphdEraseConfirmIn();
-    void tphdEraseConfirmBack();
-    void tphdYesNoFrameAlpha(int i_no, u8 i_alpha);
-    void clearTphdBackToTitle() { mTphdBackToTitle = false; }
-#endif
 
 #if PLATFORM_WII || PLATFORM_SHIELD
     /* 0x2376 */ u8 field_0x2376[SAVEFILE_SIZE];
@@ -761,6 +747,28 @@ public:
     bool mGameModeSaveStartBuildUi = true;
     GameModeNewSaveState mGameModeNewSaveState = GAME_MODE_STATE_PENDING;
     bool mNameMoveRequested = false;
+#endif
+    // TPHD members after the ones of the other builds (code mods use their offsets).
+#ifdef TARGET_PC
+    // Kept outside the object: code mods allocate dFile_select_c with the upstream size.
+    struct TphdExtra {
+        J2DScreen* mpTphdIconScr = NULL;
+        dMenu_Stamp_c* mpTphdStamp = NULL;
+        STControl* mpTphdStampStick = NULL;
+        JKRExpHeap* mpTphdStampHeap = NULL;
+        u8 mTphdStampNum[3] = {0, 0, 0};
+        bool mTphdBackToTitle = false;
+        class dAmiiboSession_c* mpTphdAmiibo = NULL;
+        class dAmiiboLogo_c* mpTphdAmiiboLogo = NULL;  // Wii U 0x02936008 session logo
+    };
+    TphdExtra& tphdExtra() const;
+    bool isTphdBackToTitle() const { return tphdExtra().mTphdBackToTitle; }
+    void tphdEraseConfirmOut();
+    void tphdEraseConfirmIn();
+    void tphdEraseConfirmBack();
+    void tphdYesNoFrameAlpha(int i_no, u8 i_alpha);
+    bool tphdAmiiboMenu();
+    void clearTphdBackToTitle() { tphdExtra().mTphdBackToTitle = false; }
 #endif
 };
 

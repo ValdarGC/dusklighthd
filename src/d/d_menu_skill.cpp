@@ -4,6 +4,7 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_menu_skill.h"
 #include "JSystem/J2DGraph/J2DTextBox.h"
@@ -188,7 +189,7 @@ dMenu_Skill_c::~dMenu_Skill_c() {
 void dMenu_Skill_c::_create() {
 #if TARGET_PC
     std::memset(&s_skillHd, 0, sizeof(s_skillHd));
-    s_skillHd.active = dusk::tphd_active();
+    s_skillHd.active = dusk::tphd::hd_ui(dusk::tphd::Ui::Skill);
     s_skillHd.shown = 0xff;
 #endif
     mpDrawCursor = JKR_NEW dSelect_cursor_c(2, 1.0f, NULL);
@@ -295,7 +296,7 @@ int dMenu_Skill_c::_open() {
     if (!mpMount) {
 #if TARGET_PC
         mpMount = mDoDvdThd_mountArchive_c::create(
-            dusk::tphd_active() ? "/res/LayoutRevo/skillresR.arc" : "/res/Layout/skillres.arc", 0,
+            dusk::tphd::hd_ui(dusk::tphd::Ui::Skill) ? "/res/LayoutRevo/skillresR.arc" : "/res/Layout/skillres.arc", 0,
             NULL);
 #else
         mpMount = mDoDvdThd_mountArchive_c::create("/res/Layout/skillres.arc", 0, NULL);

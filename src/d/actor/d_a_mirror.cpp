@@ -31,8 +31,16 @@ static DUSK_CONSTEXPR char DUSK_CONST* l_arcName = "Mirror";
 
 static DUSK_CONSTEXPR char DUSK_CONST* l_arcName2 = "MR-Table";
 
+#if TARGET_PC
+cXyz dMirror_packet_c::mQuadHd[dMirror_packet_c::MAX_QUADS * 4];
+cXyz dMirror_packet_c::mQuadBoxMin[dMirror_packet_c::MAX_QUADS];
+cXyz dMirror_packet_c::mQuadBoxMax[dMirror_packet_c::MAX_QUADS];
+int dMirror_packet_c::mQuadCount = 1;
+#endif
+
 dMirror_packet_c::dMirror_packet_c() {
 #if TARGET_PC
+    mQuadCount = 1;
     GXInitTexObj(&mTexObj, nullptr, 0, 0, static_cast<GXTexFmt>(-1), GX_MAX_TEXWRAPMODE,
                  GX_MAX_TEXWRAPMODE, GX_FALSE);
 #endif
@@ -49,6 +57,11 @@ void dMirror_packet_c::reset() {
 }
 
 void dMirror_packet_c::calcMinMax() {
+#if TARGET_PC
+    for (int i = 0; i < 4; i++) {
+        mQuad[i] = mQuadHd[i];  // the first quad, where the other builds keep it
+    }
+#endif
     mMinVal.set(FLT_MAX, FLT_MAX, FLT_MAX);
     mMaxVal.set(-FLT_MAX, -FLT_MAX, -FLT_MAX);
 
@@ -60,7 +73,7 @@ void dMirror_packet_c::calcMinMax() {
         bmin.set(FLT_MAX, FLT_MAX, FLT_MAX);
         bmax.set(-FLT_MAX, -FLT_MAX, -FLT_MAX);
 
-        cXyz* quad = &mQuad[q * 4];
+        cXyz* quad = &DUSK_IF_ELSE(mQuadHd, mQuad)[q * 4];
         for (int i = 0; i < 4; i++, quad++) {
             if (quad->x < bmin.x) bmin.x = quad->x;
             if (quad->x > bmax.x) bmax.x = quad->x;
@@ -78,7 +91,7 @@ void dMirror_packet_c::calcMinMax() {
         if (bmax.z > mMaxVal.z) mMaxVal.z = bmax.z;
     }
 #else
-    cXyz* quad = mQuad;
+    cXyz* quad = DUSK_IF_ELSE(mQuadHd, mQuad);
     for (int i = 0; i < 4; i++, quad++) {
         f32 val = quad->x;
         if (val < mMinVal.x) {
@@ -193,7 +206,7 @@ void dMirror_packet_c::mirrorZdraw(f32* param_0, f32* param_1, f32 param_2, f32 
     for (int q = 0; q < mQuadCount; q++) {
         if (groupMask & (1u << q)) {
             for (int i = 0; i < 4; i++) {
-                GXPosition3f32(mQuad[q * 4 + i].x, mQuad[q * 4 + i].y, mQuad[q * 4 + i].z);
+                GXPosition3f32(DUSK_IF_ELSE(mQuadHd, mQuad)[q * 4 + i].x, DUSK_IF_ELSE(mQuadHd, mQuad)[q * 4 + i].y, DUSK_IF_ELSE(mQuadHd, mQuad)[q * 4 + i].z);
             }
         }
     }
@@ -210,7 +223,7 @@ void dMirror_packet_c::mirrorZdraw(f32* param_0, f32* param_1, f32 param_2, f32 
         for (int q = 0; q < mQuadCount; q++) {
             if (groupMask & (1u << q)) {
                 for (int i = 0; i < 4; i++) {
-                    GXPosition3f32(mQuad[q * 4 + i].x, mQuad[q * 4 + i].y, mQuad[q * 4 + i].z);
+                    GXPosition3f32(DUSK_IF_ELSE(mQuadHd, mQuad)[q * 4 + i].x, DUSK_IF_ELSE(mQuadHd, mQuad)[q * 4 + i].y, DUSK_IF_ELSE(mQuadHd, mQuad)[q * 4 + i].z);
                 }
             }
         }
@@ -236,7 +249,7 @@ void dMirror_packet_c::mirrorZdraw(f32* param_0, f32* param_1, f32 param_2, f32 
 #else
     GXBegin(GX_QUADS, GX_VTXFMT0, 4);
     for (int i = 0; i < 4; i++) {
-        GXPosition3f32(mQuad[i].x, mQuad[i].y, mQuad[i].z);
+        GXPosition3f32(DUSK_IF_ELSE(mQuadHd, mQuad)[i].x, DUSK_IF_ELSE(mQuadHd, mQuad)[i].y, DUSK_IF_ELSE(mQuadHd, mQuad)[i].z);
     }
     GXEnd();
 #endif
@@ -288,7 +301,7 @@ void dMirror_packet_c::mirrorZdraw(f32* param_0, f32* param_1, f32 param_2, f32 
                 {0x00, 0x01},
             };
 
-            cXyz* quad = mQuad;
+            cXyz* quad = DUSK_IF_ELSE(mQuadHd, mQuad);
             const s8* texPtr = &l_texCoord[0][0];
             for (int i = 0; i < 4; quad++, texPtr += 2, i++) {
                 GXPosition3f32(quad->x, quad->y, quad->z);
@@ -296,7 +309,7 @@ void dMirror_packet_c::mirrorZdraw(f32* param_0, f32* param_1, f32 param_2, f32 
             }
         } else {
             GXBegin(GX_QUADS, GX_VTXFMT0, 4);
-            cXyz* quad = mQuad;
+            cXyz* quad = DUSK_IF_ELSE(mQuadHd, mQuad);
             for (int i = 0; i < 4; quad++, i++) {
                 GXPosition3f32(quad->x, quad->y, quad->z);
             }
@@ -493,7 +506,7 @@ void dMirror_packet_c::mainDraw() {
     f32 minX = FLT_MAX, minY = FLT_MAX;
     f32 maxX = -FLT_MAX, maxY = -FLT_MAX, maxZ = -FLT_MAX;
     for (int q = 0; q < mQuadCount; q++) {
-        dMirror_accumQuadBBox(view, view_port, scissor, &mQuad[q * 4], minX, maxX, minY, maxY, maxZ);
+        dMirror_accumQuadBBox(view, view_port, scissor, &DUSK_IF_ELSE(mQuadHd, mQuad)[q * 4], minX, maxX, minY, maxY, maxZ);
     }
 
     if (maxX <= minX || maxY <= minY) {
@@ -507,7 +520,7 @@ void dMirror_packet_c::mainDraw() {
 
     Mtx reflMtx[MAX_QUADS];
     for (int q = 0; q < mQuadCount; q++) {
-        cXyz* quad = &mQuad[q * 4];
+        cXyz* quad = &DUSK_IF_ELSE(mQuadHd, mQuad)[q * 4];
         cXyz e0 = quad[1] - quad[0];
         cXyz e1 = quad[2] - quad[1];
         cXyz n = e0.outprod(e1);
@@ -615,7 +628,7 @@ void dMirror_packet_c::mainDraw() {
 
     view_class* view = dComIfGd_getView();
     f32 temp_f22 = -view->near_;
-    cXyz* var_r21 = mQuad;
+    cXyz* var_r21 = DUSK_IF_ELSE(mQuadHd, mQuad);
     cXyz* var_r22 = sp19C;
     int var_r23 = 0;
     int var_r28 = 0;
@@ -733,12 +746,12 @@ void dMirror_packet_c::mainDraw() {
         GXSetScissor((u32)var_f31, (u32)var_f30, (u32)(var_f29 - var_f31),
                      (u32)(var_f28 - var_f30));
 
-        cXyz sp110 = mQuad[1] - mQuad[0];
-        cXyz sp104 = mQuad[2] - mQuad[1];
+        cXyz sp110 = DUSK_IF_ELSE(mQuadHd, mQuad)[1] - DUSK_IF_ELSE(mQuadHd, mQuad)[0];
+        cXyz sp104 = DUSK_IF_ELSE(mQuadHd, mQuad)[2] - DUSK_IF_ELSE(mQuadHd, mQuad)[1];
         cXyz spF8 = sp110.outprod(sp104);
         spF8.normalizeZP();
 
-        f32 temp_f7 = (spF8.x * mQuad[0].x) + (spF8.y * mQuad[0].y) + (spF8.z * mQuad[0].z);
+        f32 temp_f7 = (spF8.x * DUSK_IF_ELSE(mQuadHd, mQuad)[0].x) + (spF8.y * DUSK_IF_ELSE(mQuadHd, mQuad)[0].y) + (spF8.z * DUSK_IF_ELSE(mQuadHd, mQuad)[0].z);
         f32 temp_f22_4 =
             ((spF8.z * view->lookat.center.z) +
              ((spF8.x * view->lookat.center.x) + (spF8.y * view->lookat.center.y))) -

@@ -4,6 +4,7 @@
  */
 
 #include "d/dolzel.h"  // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "JSystem/J2DGraph/J2DAnmLoader.h"
 #include "JSystem/J2DGraph/J2DTextBox.h"
@@ -12,6 +13,8 @@
 #include "JSystem/JKernel/JKRSolidHeap.h"
 #include "d/d_file_sel_info.h"
 #include "d/d_file_select.h"
+#include <fstream>
+#include <filesystem>
 #include "d/d_lib.h"
 #include "d/d_meter2_info.h"
 #include "d/d_msg_string.h"
@@ -39,8 +42,15 @@
 #include "dusk/version.hpp"
 #include "helpers/string.hpp"
 #include "dusk/tphd/HdSubscreen.hpp"
+#include "dusk/tphd/Amiibo.hpp"
+#include "dusk/main.h"
+#include "d/d_amiibo.h"
 #include "d/d_menu_stamp.h"
 #include "JSystem/JKernel/JKRExpHeap.h"
+
+#include <unordered_map>
+
+extern JKRArchive* g_tphdMain2DRevoArchive;
 
 namespace {
 // Draw list entry of the TPHD A/B captions (icon_parts_revo).
@@ -51,6 +61,22 @@ struct dDlst_FileSelTphdIcon_c : public dDlst_base_c {
     }
 };
 dDlst_FileSelTphdIcon_c s_tphdIconDlst;
+// Draw list entry of the TPHD amiibo window (quick start, see tphdAmiiboMenu).
+struct dDlst_FileSelAmiibo_c : public dDlst_base_c {
+    dAmiiboSession_c* mpSession = NULL;
+    dAmiiboLogo_c* mpLogo = NULL;
+    virtual void draw() {
+        // Wii U 0x02005cf0: the logo, then the window.
+        if (mpLogo != NULL) {
+            mpLogo->draw();
+        }
+        if (mpSession != NULL && mpSession->isWindowOpen()) {
+            dComIfGp_getCurrentGrafPort()->setup2D();
+            mpSession->draw();
+        }
+    }
+};
+dDlst_FileSelAmiibo_c s_amiiboDlst;
 u16 s_tphdIconA = 0xFFFF;
 u16 s_tphdIconB = 0xFFFF;
 }  // namespace
@@ -183,13 +209,33 @@ void dFs_HIO_c::genMessage(JORMContext* mctx) {
 
 static dFs_HIO_c g_fsHIO;
 
+#if TARGET_PC
+static std::unordered_map<const dFile_select_c*, dFile_select_c::TphdExtra>& tphdExtras() {
+    static auto* m = new std::unordered_map<const dFile_select_c*, dFile_select_c::TphdExtra>{};
+    return *m;
+}
+
+dFile_select_c::TphdExtra& dFile_select_c::tphdExtra() const {
+    return tphdExtras()[this];
+}
+#endif
+
 dFile_select_c::dFile_select_c(JKRArchive* i_archiveP) {
+#if TARGET_PC
+    tphdExtras()[this] = {};
+#endif
     mpArchive = i_archiveP;
     mpFileSelect3d = JKR_NEW dFile_select3D_c();
 }
 
 dFile_select_c::~dFile_select_c() {
     int i;
+#if TARGET_PC
+    JKR_DELETE(tphdExtra().mpTphdAmiibo);
+    tphdExtra().mpTphdAmiibo = NULL;
+    JKR_DELETE(tphdExtra().mpTphdAmiiboLogo);
+    tphdExtra().mpTphdAmiiboLogo = NULL;
+#endif
 
     for (i = 0; i < 3; i++) {
         JKR_DELETE(mSelFileMoyoPane[i]);
@@ -251,9 +297,9 @@ dFile_select_c::~dFile_select_c() {
 #if TARGET_PC
     tphdStampAlbumClose();
     dusk::tphd::clearCanvasBackgrounds();
-    if (mpTphdIconScr != NULL) {
-        JKR_DELETE(mpTphdIconScr);
-        mpTphdIconScr = NULL;
+    if (tphdExtra().mpTphdIconScr != NULL) {
+        JKR_DELETE(tphdExtra().mpTphdIconScr);
+        tphdExtra().mpTphdIconScr = NULL;
     }
     s_tphdIconDlst.mpScr = NULL;
 #endif
@@ -295,6 +341,9 @@ dFile_select_c::~dFile_select_c() {
     dComIfGp_getCollectResArchive()->removeResourceAll();
 
     mDoHIO_DELETE_CHILD(g_fsHIO.no);
+#if TARGET_PC
+    tphdExtras().erase(this);
+#endif
 }
 
 void dFile_select_c::_create() {
@@ -1030,11 +1079,11 @@ void dFile_select_c::dataSelect() {
     if (mDoCPd_c::getTrigA(PAD_1) || mDoCPd_c::getTrigStart(PAD_1)) {
         dataSelectStart();  // run the quest log open process
 #if TARGET_PC
-    } else if (dusk::tphd_active() && mDoCPd_c::getTrigB(PAD_1)) {
+    } else if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) && mDoCPd_c::getTrigB(PAD_1)) {
         // TPHD: "Back" (B) on the save list returns to the title screen.
         mDoAud_seStart(Z2SE_SY_CURSOR_CANCEL, NULL, 0, 0);
         mSelIcon->setAlphaRate(0.0f);
-        mTphdBackToTitle = true;
+        tphdExtra().mTphdBackToTitle = true;
         mDataSelProc = DATASELPROC_NEXT_MODE_WAIT;
 #endif
     } else if (stick->checkUpTrigger()) {
@@ -1497,6 +1546,9 @@ void dFile_select_c::selectDataOpenEraseMove() {
 // Handles selecting between copy / start / delete menus in quest log
 void dFile_select_c::menuSelect() {
 #if TARGET_PC
+    if (tphdAmiiboMenu()) {
+        return;  // the amiibo window takes the input
+    }
     if (pointerMenuSelect()) {
         return;
     }
@@ -1506,8 +1558,8 @@ void dFile_select_c::menuSelect() {
 
 #if TARGET_PC
     // TPHD: + (the "+" of the stamp box of the details window) opens the stamp album of the file.
-    if (dusk::tphd_active() && mDoCPd_c::getTrigStart(PAD_1) && !mIsDataNew[mSelectNum] &&
-        mTphdStampNum[mSelectNum] != 0)
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) && mDoCPd_c::getTrigStart(PAD_1) && !mIsDataNew[mSelectNum] &&
+        tphdExtra().mTphdStampNum[mSelectNum] != 0)
     {
         tphdStampAlbumOpen();
         return;
@@ -1570,7 +1622,7 @@ void dFile_select_c::menuSelectStart() {
     } else if (mSelectMenuNum == 0) {
         mSelIcon->setAlphaRate(0.0f);
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             // RPX 0x02940c6c (menu A, "Erase"): the Start/Copy/Erase bar slides out (0x329->799)
             // together with the Yes/No window sliding in, so they never overlap.
             menuMoveAnmInitSet(0x329, 799);
@@ -1586,7 +1638,7 @@ void dFile_select_c::menuSelectStart() {
         headerTxtSet(0x44, 0, 0);
         mSelIcon->setAlphaRate(0.0f);
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             // RPX 0x02940c6c (menu A, "Copy"): the chosen log goes to the copy-source pose.
             selectDataMoveAnmInitSet(TphdCopyFromStartTbl[mSelectNum], TphdCopyFromEndTbl[mSelectNum]);
         } else
@@ -1652,7 +1704,7 @@ bool dFile_select_c::menuMoveAnm() {
         ret = false;
     } else {
 #if TARGET_PC
-        if (dusk::tphd_active() && field_0x035c == 0x0329) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) && field_0x035c == 0x0329) {
             // The TPHD 3menu bck slides "w_del_n" in over frames 800..810 (one frame after the
             // others); stopping at 809 left it overlapping the next button.
             m3mBck->setFrame(810.0f);
@@ -2034,7 +2086,7 @@ void dFile_select_c::ToErasePaneMove() {
     bool isYnMenuMove = yesnoMenuMoveAnm();
 #if TARGET_PC
     // TPHD: RPX state 0x13 also waits for the menu bar to leave.
-    if (dusk::tphd_active() && !menuMoveAnm()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) && !menuMoveAnm()) {
         isYnMenuMove = false;
     }
 #endif
@@ -2226,7 +2278,7 @@ void dFile_select_c::copyDataToSelectStart() {
         selectWakuAlpahAnmInit(mCpDataToNum, 0, 0xff, g_fsHIO.select_box_appear_frames);
         copySelMoveAnmInitSet(3369, 3359);
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             // RPX 0x02941650 (destination without data): the source log plays 272..284.
             selectDataMoveAnmInitSet(TphdCopyDoStartTbl[mSelectNum], TphdCopyDoEndTbl[mSelectNum]);
         }
@@ -2250,7 +2302,7 @@ void dFile_select_c::copyDataToSelectStart() {
 void dFile_select_c::copyDataToSelectCansel() {
     mDoAud_seStart(Z2SE_SY_CURSOR_CANCEL, 0, 0, 0);
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         // RPX 0x029418b8: the log goes back from the copy-source pose (271 -> 260).
         selectDataMoveAnmInitSet(TphdCopyFromEndTbl[mSelectNum], TphdCopyFromStartTbl[mSelectNum]);
     } else
@@ -2471,7 +2523,7 @@ void dFile_select_c::yesnoMenuMoveAnmInitSet(int param_1, int param_2) {
         ((J2DTextBox*)mYnSelTxtPane[field_0x0268]->getPanePtr())->setWhite(JUtility::TColor(0xff, 0xff, 0xff, 0xff));
         ((J2DTextBox*)mYnSelTxtPane[field_0x0269]->getPanePtr())->setWhite(JUtility::TColor(0x96, 0x96, 0x96, 0xff));
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             // RPX 0x0293e0b8: when the window comes in, the frame / glow panes of BOTH buttons go
             // to alpha 0; 0x0293e388 lights only the current one at the end of the slide (here
             // yesnoCursorShow). A previous yes / no left the other one lit.
@@ -2650,7 +2702,7 @@ void dFile_select_c::yesnoCursorShow() {
     if (field_0x0268 != 0xff) {
         ((J2DTextBox*)mYnSelTxtPane[field_0x0268]->getPanePtr())->setWhite(JUtility::TColor(0xff, 0xff, 0xff, 0xff));
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             // Only the current button lit (RPX 0x0293e388), the other one off.
             tphdYesNoFrameAlpha(field_0x0268 ^ 1, 0);
             tphdYesNoFrameAlpha(field_0x0268, 0xff);
@@ -2666,7 +2718,7 @@ void dFile_select_c::yesnoCursorShow() {
         mSelIcon->setPos(pos.x, pos.y, mYnSelPane[field_0x0268]->getPanePtr(), true);
         mSelIcon->setAlphaRate(1.0f);
 
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             mSelIcon->setParam(0.96f, 0.84f, 0.06f, 0.50f, 0.50f);
         } else {
             mSelIcon->setParam(0.96f, 0.84f, 0.06f, 0.5f, 0.5f);
@@ -2711,7 +2763,7 @@ void dFile_select_c::yesNoSelectStart() {
     if (field_0x0268 != 0) {
         mDoAud_seStart(Z2SE_SY_CURSOR_OK, NULL, 0, 0);
 #if TARGET_PC
-        if (dusk::tphd_active() && mCommand == 1) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) && mCommand == 1) {
             // RPX 0x02941124 (mode 1) + state 0x26: erasing a log asks twice. The first "Yes"
             // slides the Yes/No out, then the "Are you sure?" window (msg 0x147) and the Yes/No
             // slide in again.
@@ -2721,7 +2773,7 @@ void dFile_select_c::yesNoSelectStart() {
             return;
         }
         bool tphdSecondConfirm = false;
-        if (dusk::tphd_active() && mCommand == 3) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) && mCommand == 3) {
             // RPX 0x02941124 (mode 3): second "Yes" -> the warning window leaves, "Erasing...".
             tphdSecondConfirm = true;
             mCommand = 1;
@@ -2774,7 +2826,7 @@ void dFile_select_c::yesNoSelectStart() {
             selectWakuAlpahAnmInit(mCpDataToNum, 0, 0xff, g_fsHIO.select_box_appear_frames);
             copySelMoveAnmInitSet(0xd29, 0xd1f);
 #if TARGET_PC
-            if (dusk::tphd_active()) {
+            if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
                 // RPX 0x02941124 (mode 0, "Yes"): the source log plays 272..284.
                 selectDataMoveAnmInitSet(TphdCopyDoStartTbl[mSelectNum], TphdCopyDoEndTbl[mSelectNum]);
             }
@@ -2796,7 +2848,7 @@ void dFile_select_c::yesNoSelectStart() {
 void dFile_select_c::yesnoSelectAnmSet() {
     if (field_0x0269 != 0xff) {
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             // The bpk would keep the fill of the button being left at full alpha until the end of
             // the move (then it snapped off): drop it so the fade below shows.
             mYnSelPane_m[field_0x0269]->getPanePtr()->setAnimation((J2DAnmColor*)NULL);
@@ -2825,7 +2877,7 @@ void dFile_select_c::yesnoCancelAnmSet() {
     mSelIcon->setAlphaRate(0.0f);
 
 #if TARGET_PC
-    if (dusk::tphd_active() && mCommand == 3) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) && mCommand == 3) {
         // RPX 0x0293ec38 (mode 3): only the "Are you sure?" window leaves, the first prompt
         // (Yes/No "Erase this Quest Log?") stays.
         errorMoveAnmInitSet(0xb2b, 0xb21);
@@ -2837,7 +2889,7 @@ void dFile_select_c::yesnoCancelAnmSet() {
     case 1:
         headerTxtSet(msgTbl[mSelectNum], 1, 0);
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             // RPX 0x0293ec38 (mode 1): the Start/Copy/Erase bar slides back in.
             menuMoveAnmInitSet(799, 809);
         }
@@ -2865,7 +2917,7 @@ void dFile_select_c::YesNoCancelMove() {
     case 1:
         isSelDataMove = true;
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             isSelDataMove = menuMoveAnm();
         }
 #endif
@@ -2888,7 +2940,7 @@ void dFile_select_c::YesNoCancelMove() {
                                  m3mSelPane[mSelectMenuNum]->getPanePtr(), true);
                 mSelIcon->setAlphaRate(1.0f);
 
-                if (dusk::tphd_active()) {
+                if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
                     mSelIcon->setParam(0.96f, 0.84f, 0.06f, 0.50f, 0.50f);
                 } else {
                     mSelIcon->setParam(0.96f, 0.84f, 0.06f, 0.5f, 0.5f);
@@ -2968,7 +3020,7 @@ void dFile_select_c::CmdExecPaneMove0() {
         isSelWakuAlpha = true;
         isNameMove = true;
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             isNameMove = errorMoveAnm();
         }
 #endif
@@ -2991,7 +3043,7 @@ void dFile_select_c::CmdExecPaneMove0() {
         isSelWakuAlpha = selectWakuAlpahAnm(mCpDataToNum);
         isNameMove = nameMoveAnm();
 #if TARGET_PC
-        if (dusk::tphd_active() && !selectDataMoveAnm()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) && !selectDataMoveAnm()) {
             isNameMove = false;
         }
 #endif
@@ -3768,7 +3820,7 @@ void dFile_select_c::screenSet() {
             ((J2DTextBox*)mHeaderTxtPane[i]->getPanePtr())->setLineSpace(20.0f);
             ((J2DTextBox*)mHeaderTxtPane[i]->getPanePtr())->setCharSpace(0.0f);
         }
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             J2DTextBox* tb = (J2DTextBox*)mHeaderTxtPane[i]->getPanePtr();
             tb->setHBinding(J2DTextBoxHBinding::HBIND_CENTER);
             tb->mBounds.set(-260.0f, tb->mBounds.i.y, 260.0f, tb->mBounds.f.y);
@@ -3872,7 +3924,7 @@ void dFile_select_c::screenSet() {
     mSelIcon = JKR_NEW dSelect_cursor_c(0, 1.0f, NULL);
     JUT_ASSERT(5209, mSelIcon != NULL);
 
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         mSelIcon->setParam(0.97f, 0.94f, 0.03f, 0.70f, 0.70f);
     } else {
         mSelIcon->setParam(0.96f, 0.94f, 0.03f, 0.7f, 0.7f);
@@ -4010,7 +4062,7 @@ void dFile_select_c::screenSetCopySel() {
     mSelIcon2 = JKR_NEW dSelect_cursor_c(0, 1.0f, NULL);
     JUT_ASSERT(5406, mSelIcon2 != NULL);
 
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         // RPX 0x02934220: the copy cursor keeps the creation params (0.96, 0.94, 0.03, 0.7, 0.7).
         mSelIcon2->setParam(0.96f, 0.94f, 0.03f, 0.70f, 0.70f);
     } else {
@@ -4197,7 +4249,7 @@ void dFile_select_c::screenSetDetail() {
     mpFileSelect3d->setBasePane(mSelDtPane_mset);
     mpFileSelect3d->setBase2Pane(fileSel.Scr->search(MULTI_CHAR('w_sub_n')));
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         // RPX 0x0293af60 / 0x029407xx: font of the stamp counter, set when a file is opened.
         J2DPane* p = mSelDt.ScrDt->searchUserInfo(MULTI_CHAR('stamps_t'));
         if (p == NULL) {
@@ -4300,7 +4352,7 @@ void dFile_select_c::headerTxtSet(u16 i_msgId, u8 i_type, u8 param_3) {
         #endif
 
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             // RPX 0x0293bb04: every header uses the single message font (FUN_02addd44) at 27 pt,
             // line space 20, char space 3 (JP) / 0 (other languages); the GC "type" (font/size)
             // argument is ignored.
@@ -4324,7 +4376,7 @@ void dFile_select_c::headerTxtSet(u16 i_msgId, u8 i_type, u8 param_3) {
                                           fileSel.font[i_type], NULL, 0);
         }
 #if TARGET_PC
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             J2DTextBox* tb = (J2DTextBox*)mHeaderTxtPane[dispIdx]->getPanePtr();
             tb->setHBinding(J2DTextBoxHBinding::HBIND_CENTER);
             tb->mBounds.set(-260.0f, tb->mBounds.i.y, 260.0f, tb->mBounds.f.y);
@@ -4466,7 +4518,7 @@ void dFile_select_c::selFileCursorShow() {
 
     Vec local_1c = mSelFilePanes[mSelectNum]->getGlobalVtxCenter(false, 0);
     mSelIcon->setPos(local_1c.x, local_1c.y, mSelFilePanes[mSelectNum]->getPanePtr(), true);
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         // RPX 0x02940390: centre + (1, 0) for the log slots, + (0, 1) for the others.
         if (mSelectNum < 3) {
             mSelIcon->setTrackOffset(1.0f, 0.0f);
@@ -4476,7 +4528,7 @@ void dFile_select_c::selFileCursorShow() {
     }
     mSelIcon->setAlphaRate(1.0f);
 
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         if (mSelectNum < 3) {
             mSelIcon->setParam(0.97f, 0.94f, 0.03f, 0.70f, 0.70f);
         } else {
@@ -4527,7 +4579,7 @@ void dFile_select_c::menuCursorShow() {
         mSelIcon->setPos(local_24.x, local_24.y, m3mSelPane[mSelectMenuNum]->getPanePtr(), true);
         mSelIcon->setAlphaRate(1.0f);
 
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
             mSelIcon->setParam(0.96f, 0.84f, 0.06f, 0.50f, 0.50f);
         } else {
             mSelIcon->setParam(0.96f, 0.84f, 0.06f, 0.5f, 0.5f);
@@ -4673,16 +4725,16 @@ void dFile_select_c::fileSelectRevo() {
 }
 
 void dFile_select_c::tphdIconScreenSet() {
-    if (!dusk::tphd_active() || mpTphdIconScr != NULL) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) || tphdExtra().mpTphdIconScr != NULL) {
         return;
     }
     if (JKRGetNameResource("zelda_file_select_icon_parts_revo.blo", mpArchive) == NULL) {
         return;
     }
     // RPX 0x0293b0e8
-    mpTphdIconScr = JKR_NEW J2DScreen();
-    mpTphdIconScr->setPriority("zelda_file_select_icon_parts_revo.blo", 0x20000, mpArchive);
-    dusk::tphd::setupRevoButtonText(mpTphdIconScr);
+    tphdExtra().mpTphdIconScr = JKR_NEW J2DScreen();
+    tphdExtra().mpTphdIconScr->setPriority("zelda_file_select_icon_parts_revo.blo", 0x20000, mpArchive);
+    dusk::tphd::setupRevoButtonText(tphdExtra().mpTphdIconScr);
     s_tphdIconA = 0xFFFF;
     s_tphdIconB = 0xFFFF;
 }
@@ -4690,7 +4742,7 @@ void dFile_select_c::tphdIconScreenSet() {
 // RPX 0x0293fac0 (A "Confirm" 0x40c) / 0x0293f7f0 (B "Back" 0x3f9): the captions follow the GC
 // bottom bar texts (kettei / modoru), the save list also offers "Back" (to the title screen).
 void dFile_select_c::tphdIconUpdate() {
-    if (mpTphdIconScr == NULL) {
+    if (tphdExtra().mpTphdIconScr == NULL) {
         return;
     }
     // RPX: the captions are only switched by the state changes that start or end a command
@@ -4739,11 +4791,11 @@ void dFile_select_c::tphdIconUpdate() {
         bMsg = 0x3D5;
     }
     if (aMsg != s_tphdIconA) {
-        dusk::tphd::setRevoButtonText(mpTphdIconScr, aMsg, true, true);
+        dusk::tphd::setRevoButtonText(tphdExtra().mpTphdIconScr, aMsg, true, true);
         s_tphdIconA = aMsg;
     }
     if (bMsg != s_tphdIconB) {
-        dusk::tphd::setRevoButtonText(mpTphdIconScr, bMsg, false, true);
+        dusk::tphd::setRevoButtonText(tphdExtra().mpTphdIconScr, bMsg, false, true);
         s_tphdIconB = bMsg;
     }
 }
@@ -4758,7 +4810,7 @@ void dFile_select_c::tphdStampBoxSet(u8 i_dataNo) {
     if (box == NULL) {
         return;
     }
-    if (!dusk::tphd_active()) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         box->hide();
         return;
     }
@@ -4769,7 +4821,7 @@ void dFile_select_c::tphdStampBoxSet(u8 i_dataNo) {
             num++;
         }
     }
-    mTphdStampNum[i_dataNo] = (u8)num;
+    tphdExtra().mTphdStampNum[i_dataNo] = (u8)num;
     box->show();
     J2DPane* text = mSelDt.ScrDt->searchUserInfo(MULTI_CHAR('stamps_t'));
     if (text == NULL) {
@@ -4804,7 +4856,7 @@ void dFile_select_c::tphdStampBoxSet(u8 i_dataNo) {
 
 // RPX 0x0293b0ac: dMenu_Stamp_c(mode 1) with the stamps of the opened file (+0x3e0 / +0x3e4).
 void dFile_select_c::tphdStampAlbumOpen() {
-    if (mpTphdStamp != NULL) {
+    if (tphdExtra().mpTphdStamp != NULL) {
         return;
     }
     JKRHeap* gameHeap = mDoExt_getGameHeap();
@@ -4815,41 +4867,41 @@ void dFile_select_c::tphdStampAlbumOpen() {
     if (size < 0x100000) {
         return;
     }
-    mpTphdStampHeap = JKRCreateExpHeap(size, gameHeap, false);
-    if (mpTphdStampHeap == NULL) {
+    tphdExtra().mpTphdStampHeap = JKRCreateExpHeap(size, gameHeap, false);
+    if (tphdExtra().mpTphdStampHeap == NULL) {
         return;
     }
-    JKRHeap* prev = mDoExt_setCurrentHeap(mpTphdStampHeap);
+    JKRHeap* prev = mDoExt_setCurrentHeap(tphdExtra().mpTphdStampHeap);
     // The Wii U album (ctor RPX 0x02a11898) does not take the file select stick: it moves at the
     // menu speed it has when opened from the collection screen (dMw_c stick parameters), not
     // with the fast repeat of the file select stick.
-    mpTphdStampStick = JKR_NEW STControl(5, 2, 1, 1, 0.9f, 0.5f, 0, 0x800);
-    mpTphdStamp = JKR_NEW dMenu_Stamp_c(mpTphdStampHeap, mpTphdStampStick, NULL,
+    tphdExtra().mpTphdStampStick = JKR_NEW STControl(5, 2, 1, 1, 0.9f, 0.5f, 0, 0x800);
+    tphdExtra().mpTphdStamp = JKR_NEW dMenu_Stamp_c(tphdExtra().mpTphdStampHeap, tphdExtra().mpTphdStampStick, NULL,
                                         dMenu_Stamp_c::MODE_FILESEL);
     mDoExt_setCurrentHeap(prev);
-    if (mpTphdStamp == NULL) {
-        mpTphdStampStick = NULL;  // lived in the heap destroyed below
-        mDoExt_destroyExpHeap(mpTphdStampHeap);
-        mpTphdStampHeap = NULL;
+    if (tphdExtra().mpTphdStamp == NULL) {
+        tphdExtra().mpTphdStampStick = NULL;  // lived in the heap destroyed below
+        mDoExt_destroyExpHeap(tphdExtra().mpTphdStampHeap);
+        tphdExtra().mpTphdStampHeap = NULL;
         return;
     }
     dSv_save_c* pSave = (dSv_save_c*)&mSaveData[mSelectNum];
-    mpTphdStamp->setOverrideFlags(pSave->getReserve().getStampFlags());
+    tphdExtra().mpTphdStamp->setOverrideFlags(pSave->getReserve().getStampFlags());
     mDoAud_seStart(Z2SE_SY_CURSOR_OK, NULL, 0, 0);
 }
 
 bool dFile_select_c::tphdStampAlbumMove() {
-    if (mpTphdStamp == NULL) {
+    if (tphdExtra().mpTphdStamp == NULL) {
         return false;
     }
-    JKRHeap* prev = mDoExt_setCurrentHeap(mpTphdStampHeap);
-    if (mpTphdStamp->getStatus() == 1) {
-        mpTphdStamp->_open();
-    } else if (mpTphdStamp->getStatus() == 2) {
-        mpTphdStampStick->checkTrigger();
-        mpTphdStamp->_move();
+    JKRHeap* prev = mDoExt_setCurrentHeap(tphdExtra().mpTphdStampHeap);
+    if (tphdExtra().mpTphdStamp->getStatus() == 1) {
+        tphdExtra().mpTphdStamp->_open();
+    } else if (tphdExtra().mpTphdStamp->getStatus() == 2) {
+        tphdExtra().mpTphdStampStick->checkTrigger();
+        tphdExtra().mpTphdStamp->_move();
     }
-    const bool closing = mpTphdStamp->getStatus() == 3 || mpTphdStamp->getStatus() == 0;
+    const bool closing = tphdExtra().mpTphdStamp->getStatus() == 3 || tphdExtra().mpTphdStamp->getStatus() == 0;
     mDoExt_setCurrentHeap(prev);
     if (closing) {
         tphdStampAlbumClose();
@@ -4858,22 +4910,22 @@ bool dFile_select_c::tphdStampAlbumMove() {
 }
 
 void dFile_select_c::tphdStampAlbumClose() {
-    if (mpTphdStamp != NULL) {
-        JKR_DELETE(mpTphdStamp);
-        mpTphdStamp = NULL;
+    if (tphdExtra().mpTphdStamp != NULL) {
+        JKR_DELETE(tphdExtra().mpTphdStamp);
+        tphdExtra().mpTphdStamp = NULL;
     }
-    if (mpTphdStampStick != NULL) {
-        JKR_DELETE(mpTphdStampStick);
-        mpTphdStampStick = NULL;
+    if (tphdExtra().mpTphdStampStick != NULL) {
+        JKR_DELETE(tphdExtra().mpTphdStampStick);
+        tphdExtra().mpTphdStampStick = NULL;
     }
-    if (mpTphdStampHeap != NULL) {
-        mDoExt_destroyExpHeap(mpTphdStampHeap);
-        mpTphdStampHeap = NULL;
+    if (tphdExtra().mpTphdStampHeap != NULL) {
+        mDoExt_destroyExpHeap(tphdExtra().mpTphdStampHeap);
+        tphdExtra().mpTphdStampHeap = NULL;
     }
 }
 
 void dFile_select_c::fileSelectWide() {
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         fileSelectRevo();
         return;
     }
@@ -5228,8 +5280,8 @@ void dFile_select_c::presentAnims() {
 void dFile_select_c::_draw() {
 #if TARGET_PC
     // RPX 0x0293c8c4: while the stamp album is shown only the album is drawn.
-    if (mpTphdStamp != NULL && mpTphdStamp->getStatus() >= 2) {
-        dComIfGd_set2DOpa(mpTphdStamp);
+    if (tphdExtra().mpTphdStamp != NULL && tphdExtra().mpTphdStamp->getStatus() >= 2) {
+        dComIfGd_set2DOpa(tphdExtra().mpTphdStamp);
         return;
     }
 #endif
@@ -5264,14 +5316,26 @@ void dFile_select_c::_draw() {
         dComIfGd_set2DOpa(&m3mSel);
         dComIfGd_set2DOpa(&mYnSel);
         #if TARGET_PC
-        if (mpTphdIconScr != NULL) {
-            s_tphdIconDlst.mpScr = mpTphdIconScr;
+        if (tphdExtra().mpTphdIconScr != NULL) {
+            s_tphdIconDlst.mpScr = tphdExtra().mpTphdIconScr;
             dComIfGd_set2DOpaTop(&s_tphdIconDlst);
+        }
+        const bool amiiboWin = tphdExtra().mpTphdAmiibo != NULL && tphdExtra().mpTphdAmiibo->isWindowOpen();
+        if (amiiboWin || (tphdExtra().mpTphdAmiiboLogo != NULL && tphdExtra().mpTphdAmiiboLogo->getAlpha() != 0)) {
+            s_amiiboDlst.mpSession = tphdExtra().mpTphdAmiibo;
+            s_amiiboDlst.mpLogo = tphdExtra().mpTphdAmiiboLogo;
+            dComIfGd_set2DOpaTop(&s_amiiboDlst);
         }
         #endif
         mpFileWarning->draw();
-        dComIfGd_set2DOpa(mSelIcon);
-        dComIfGd_set2DOpa(mSelIcon2);
+        #if TARGET_PC
+        // The amiibo window has its own cursor on its Yes / No row.
+        if (!amiiboWin)
+        #endif
+        {
+            dComIfGd_set2DOpa(mSelIcon);
+            dComIfGd_set2DOpa(mSelIcon2);
+        }
 
 #if PLATFORM_GCN
 #if TARGET_PC
@@ -5310,7 +5374,7 @@ void dDlst_FileSelCp_c::draw() {
     Mtx auStack_90;
     f32 ratioX = mpPane1->getWidth() / mpPane2->getWidth();
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         // TPHD: the main name_n is tagged n_43 (its x axis squeezed back to 1:1), but the copy
         // screen's frames are laid out to cover the stretched quest log slots, so the hookup
         // cancels that squeeze; the copy screen's own n_43 panes are squeezed in fileSelectRevo.
@@ -6989,7 +7053,7 @@ void dFile_select3D_c::animeEntry() {
 void dFile_select3D_c::createMaskModel() {
     const static f32 m_kamen_offset_x_gc[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     const static f32 m_kamen_offset_x_hd[5] = {0.0f, -10.0f, -10.0f, -10.0f, -10.0f};
-    const f32* m_kamen_offset_x = dusk::tphd_active() ? m_kamen_offset_x_hd : m_kamen_offset_x_gc;
+    const f32* m_kamen_offset_x = dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) ? m_kamen_offset_x_hd : m_kamen_offset_x_gc;
     const static f32 m_kamen_offset_y[5] = {0.0f, 0.0f, 0.0f, 5.0f, 5.0f};
     const static f32 m_kamen_scale[5] = {2.0f, 2.0f, 2.0f, 1.6f, 1.6f};
     static const char* bck_name[4] = {
@@ -7034,7 +7098,7 @@ void dFile_select3D_c::createMaskModel() {
 void dFile_select3D_c::createMirrorModel() {
     const static f32 m_mirror_offset_x_gc[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     const static f32 m_mirror_offset_x_hd[5] = {0.0f, -10.0f, -10.0f, -10.0f, -10.0f};
-    const f32* m_mirror_offset_x = dusk::tphd_active() ? m_mirror_offset_x_hd : m_mirror_offset_x_gc;
+    const f32* m_mirror_offset_x = dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect) ? m_mirror_offset_x_hd : m_mirror_offset_x_gc;
     const static f32 m_mirror_offset_y[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     const static f32 m_mirror_scale[5] = {0.6f, 0.6f, 0.6f, 0.6f, 0.6f};
     static const char* bck_name[4] = {
@@ -7088,7 +7152,7 @@ void dFile_select3D_c::toItem3Dpos(f32 param_0, f32 param_1, f32 param_2, cXyz* 
     Mtx adStack_98;
     Mtx auStack_c8;
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
         param_0 =
             (2.0f * ((param_0 - mDoGph_gInf_c::getMinXF()) / mDoGph_gInf_c::getWidthF()) - 1.0f);
     } else {
@@ -7115,3 +7179,219 @@ void dFile_select3D_c::calcViewMtx(Mtx param_0) {
     cXyz pos2(0.0f, 1.0f, 0.0f);
     cMtx_lookAt(param_0, &pos1, &cXyz::Zero, &pos2, 0);
 }
+
+#if TARGET_PC
+// ---- TPHD amiibo quick start on the file select ----------------------------------------------
+// Wii U: while the Copy / Start / Erase menu of a quest log is up, the file select session reads
+// the Wolf Link amiibo (handler 0x02942d84) and writes the quest log to it as quick-start data
+// (write handler 0x02942aa4); the first time a quest log is opened, 0x02943154 shows the notice
+// 0x600 and asks for the amiibo (0x029430c4). On PC, Y on that menu opens the list of dumps.
+
+namespace {
+
+namespace amiibo = dusk::tphd::amiibo;
+
+// Wii U 0x10163794 (kept in the system save there, 0x02af29b4): the quick-start notice was
+// shown. Here a flag file in the config folder.
+bool s_quickStartNoticed = false;
+bool s_quickStartNoticeLoaded = false;
+
+std::filesystem::path quickStartNoticePath() {
+    return dusk::ConfigPath / "tphd_amiibo_notice.flag";
+}
+
+bool quickStartNoticed() {
+    if (!s_quickStartNoticeLoaded) {
+        s_quickStartNoticeLoaded = true;
+        std::error_code ec;
+        s_quickStartNoticed = std::filesystem::exists(quickStartNoticePath(), ec);
+    }
+    return s_quickStartNoticed;
+}
+
+void setQuickStartNoticed() {
+    s_quickStartNoticed = true;
+    s_quickStartNoticeLoaded = true;
+    std::ofstream f(quickStartNoticePath(), std::ios::binary | std::ios::trunc);
+}
+
+
+// The Wii U stores the owner of the quick-start data (func 0x04003690, 16 bytes compared by
+// 0x02935d0c) with the quest log: here a value derived from the data folder of this install.
+void quickStartOwner(u8* o_id) {
+    const std::string path = dusk::ConfigPath.string();
+    u64 h1 = 0xcbf29ce484222325ull;
+    u64 h2 = 0x84222325cbf29ce4ull;
+    for (char c : path) {
+        h1 = (h1 ^ (u8)c) * 0x100000001b3ull;
+        h2 = (h2 ^ (u8)c) * 0x100000001b3ull + 0x9e3779b97f4a7c15ull;
+    }
+    for (int i = 0; i < 8; i++) {
+        o_id[i] = (u8)(h1 >> (56 - i * 8));
+        o_id[8 + i] = (u8)(h2 >> (56 - i * 8));
+    }
+}
+
+bool isCancel(u32 i_result) {
+    // 0xa7e00003 / 0xa7e00004: the touch was cancelled.
+    return i_result == 0xa7e00003 || i_result == 0xa7e00004;
+}
+
+int quickStartRead(dAmiiboSession_c* i_session, void* i_this);
+
+// RPX 0x02942aa4: after the write.
+int quickStartWritten(dAmiiboSession_c* i_session, void* i_this) {
+    const u32 result = i_session->getResult();
+    if ((result & 0x80000000) != 0) {
+        int ret = 0;
+        if (isCancel(result)) {
+            dAmiiboSession_c::sound(7);
+        } else {
+            ret = dAmiiboSession_c::defaultHandler(i_session, i_this);
+        }
+        if (ret == 0) {
+            i_session->setMode(amiibo::MODE_READ);
+            i_session->setHandler(&quickStartRead, i_this);
+        }
+        return ret;
+    }
+    if (i_session->getMessage() == 0x606) {
+        dAmiiboSession_c::sound(6);
+        i_session->setMode(amiibo::MODE_READ);
+        i_session->setHandler(&quickStartRead, i_this);
+        return 0;
+    }
+    if (i_session->getMessage() == 0x605) {
+        i_session->setMessage(0x606);
+        i_session->setButtons(0x5f3, 0x5f3, 0x5f3, -1);
+        return 1;
+    }
+    dAmiiboSession_c::sound(9);
+    i_session->setMessage(0x605);
+    i_session->setButtons(0x5f3, 0x5f3, 0x5f3, -1);
+    return 1;
+}
+
+// RPX 0x02942d84: a Wolf Link was read on the menu of a quest log.
+int quickStartRead(dAmiiboSession_c* i_session, void* i_this) {
+    dFile_select_c* self = static_cast<dFile_select_c*>(i_this);
+    const u32 result = i_session->getResult();
+    if ((result & 0x80000000) != 0) {
+        if (isCancel(result)) {
+            dAmiiboSession_c::sound(7);
+            return 0;
+        }
+        return dAmiiboSession_c::defaultHandler(i_session, i_this);
+    }
+    const u32 msg = i_session->getMessage();
+    if (msg != 0x602 && msg != 0x603 && msg != 0x5f7) {
+        u8* area = amiibo::app_area();
+        dAmiiboSession_c::sound(5);
+        u32 ask;
+        if ((s8)area[0x10] < 0) {
+            ask = 0x602;  // no quick-start data: save this quest log?
+        } else {
+            u8 owner[16];
+            quickStartOwner(owner);
+            ask = std::memcmp(owner, area, 16) == 0 ? 0x603 : 0x5f7;
+        }
+        i_session->setMessage(ask);
+        i_session->setButtons(0x618, 0x619, 0x5f3, 1);
+        return 1;
+    }
+    if (i_session->getSelect() != 0) {
+        dAmiiboSession_c::sound(7);
+        return 0;
+    }
+    // Yes: owner + quest log (low nibble) | 0x10 (Pro Controller play, Wii U input type 6).
+    dAmiiboSession_c::sound(6);
+    u8* area = amiibo::app_area();
+    quickStartOwner(area);
+    area[0x10] = (u8)((self->getSelectNum() & 0x0f) | 0x10);
+    i_session->setMessage(0x625);
+    i_session->setButtons(0x5f3, 0x5f3, 0x5f3, -1);
+    i_session->setMode(amiibo::MODE_WRITE);
+    i_session->setWrite(7, &amiibo::tag_info().idSize);
+    i_session->setHandler(&quickStartWritten, i_this);
+    return 1;
+}
+
+// RPX 0x029430c4: the notice 0x600 was confirmed: 0x601 ("hold the Wolf Link amiibo after
+// choosing a quest log to register it") is one more message, without the "touch" window
+// (0x020040b8(0)); once it is confirmed the window closes and the session reads in the background
+// with the read handler (0x02943154 state 4 -> 1: the notice flag is saved).
+int quickStartNotice(dAmiiboSession_c* i_session, void* i_this) {
+    if (i_session->getMessage() != 0x601) {
+        i_session->setMessage(0x601);
+        i_session->setButtons(0x5f3, 0x5f3, 0x5f3, -1);
+        return 1;
+    }
+    setQuickStartNoticed();
+    i_session->setMode(amiibo::MODE_READ);
+    i_session->setHandler(&quickStartRead, i_this);
+    i_session->setShowWindow(false);
+    return 0;
+}
+
+}  // namespace
+
+bool dFile_select_c::tphdAmiiboMenu() {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
+        return false;
+    }
+    if (tphdExtra().mpTphdAmiibo == NULL) {
+        tphdExtra().mpTphdAmiibo = JKR_NEW dAmiiboSession_c(amiibo::MODE_READ);
+        tphdExtra().mpTphdAmiibo->setHandler(&quickStartRead, this);
+    }
+    if (tphdExtra().mpTphdAmiiboLogo == NULL) {
+        // Wii U 0x02936008: the file select session's logo at (-77.5, 441), anchor 2 (its
+        // bottom-left corner there).
+        tphdExtra().mpTphdAmiiboLogo = JKR_NEW dAmiiboLogo_c();
+        tphdExtra().mpTphdAmiiboLogo->create(-77.5f, 441.0f, 2);
+    }
+    const bool usable = !mIsDataNew[mSelectNum];
+    if (usable && !quickStartNoticed() && !tphdExtra().mpTphdAmiibo->isActive() && amiibo::has_tags()) {
+        dAmiiboSession_c::sound(5);
+        tphdExtra().mpTphdAmiibo->setHandler(&quickStartNotice, this);
+        tphdExtra().mpTphdAmiibo->showInfo(0x600, 0x5f3, 0x5f3, 0x5f3);
+    }
+    tphdExtra().mpTphdAmiibo->update(usable);
+    // The amiibo window brings its own Yes / No row at the height of Copy / Start / Erase: those
+    // stay hidden under it, so the two rows do not show one over the other.
+    {
+        static bool s_hidden = false;
+        const bool hide = tphdExtra().mpTphdAmiibo->isWindowOpen();
+        if (hide || s_hidden) {
+            s_hidden = hide;
+            for (int i = 0; i < 3; i++) {
+                if (m3mSelPane[i] != NULL) {
+                    if (hide) {
+                        m3mSelPane[i]->getPanePtr()->hide();
+                    } else {
+                        m3mSelPane[i]->getPanePtr()->show();
+                    }
+                }
+            }
+        }
+    }
+    // Wii U 0x0293c6c4 reads amiibo on the 3-menu once the notice 0x600 was shown, and the logo
+    // shows while it reads (0x02005cf0). On PC a click on the logo (or Y) asks for the amiibo.
+    const bool reading = usable && quickStartNoticed();
+    tphdExtra().mpTphdAmiiboLogo->update(reading || tphdExtra().mpTphdAmiibo->isWindowOpen());
+    if (reading && !tphdExtra().mpTphdAmiibo->isActive()) {
+        bool touch = mDoCPd_c::getTrigY(PAD_1);
+        f32 lx, ly, lw, lh;
+        if (!touch && tphdExtra().mpTphdAmiiboLogo->getBox(lx, ly, lw, lh) &&
+            dusk::menu_pointer::hit_rect(lx, ly, lx + lw, ly + lh, 4.0f) &&
+            dusk::menu_pointer::consume_click())
+        {
+            touch = true;
+        }
+        if (touch) {
+            dAmiiboSession_c::sound(6);
+            tphdExtra().mpTphdAmiibo->requestTouch();
+        }
+    }
+    return tphdExtra().mpTphdAmiibo->isActive();
+}
+#endif

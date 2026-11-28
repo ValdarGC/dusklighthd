@@ -4,6 +4,7 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_meter_hakusha.h"
 #include "JSystem/J2DGraph/J2DGrafContext.h"
@@ -78,7 +79,7 @@ int dMeterHakusha_c::_create() {
     JUT_ASSERT(0, mpHakushaScreen != NULL);
 
 #if TARGET_PC
-    s_hdHakusha = dusk::tphd_active() && g_tphdMain2DRevoArchive != NULL &&
+    s_hdHakusha = dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) && g_tphdMain2DRevoArchive != NULL &&
                   dMeter2Draw_isHdRevoHud() &&
                   JKRGetNameResource("zelda_game_image_hakusha_parts.blo",
                                      g_tphdMain2DRevoArchive) != NULL &&

@@ -4,6 +4,7 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include <cstring>
 #include <os.h>
@@ -48,7 +49,11 @@
 #include "dusk/settings.h"
 #include "dusk/logging.h"
 #include "dusk/tphd/RevoCanvas.hpp"
+#include <cmath>
 #include "dusk/tphd/HdSubscreen.hpp"
+#include "dusk/tphd/Amiibo.hpp"
+#include "d/d_amiibo.h"
+#include "dusk/tphd/LosTable.hpp"
 #include "JSystem/J2DGraph/J2DOrthoGraph.h"
 
 extern JKRArchive* g_tphdCollectRevoArchive;
@@ -61,7 +66,7 @@ namespace {
 // they are drawn scaled to the whole screen width. Pane names match the GC layout except for the
 // A / B captions (cont_at / cont_bt) and the heart decoration (no uzu_01..07 / hishi).
 bool collectRevo() {
-    return dusk::tphd_active() && g_tphdCollectRevoArchive != NULL;
+    return dusk::tphd::hd_ui(dusk::tphd::Ui::Collect) && g_tphdCollectRevoArchive != NULL;
 }
 
 f32 collectRevoScaleX() {
@@ -395,6 +400,11 @@ void dMenu_Collect2D_c::_create() {
     #endif
 
     dPaneClass_showNullPane(mpScreenIcon);
+#if TARGET_PC
+    if (revo) {
+        amiiboCreate(scrArc);
+    }
+#endif
 
     #if TARGET_PC
     menuCollectWide();
@@ -432,6 +442,9 @@ void dMenu_Collect2D_c::_create() {
 
 void dMenu_Collect2D_c::_delete() {
     mpHeap->getTotalFreeSize();
+#if TARGET_PC
+    amiiboDelete();
+#endif
     dMeter2Info_setCollectCursorPosXY(mCursorX, mCursorY);
     JKR_DELETE(mpScreen);
     mpScreen = NULL;
@@ -909,7 +922,7 @@ void dMenu_Collect2D_c::screenSet() {
         field_0x184[0][3] = 0x199;
     } else if (dComIfGs_getWalletSize() == BIG_WALLET) {
         field_0x184[0][3] = 0x19a;
-    } if (dusk::tphd_active() && dComIfGs_getWalletSize() == 3) {
+    } else if (dusk::tphd_active() && dComIfGs_getWalletSize() == 3) {
         field_0x184[0][3] = 0x19c;
     } else {
         field_0x184[0][3] = 0x19b;
@@ -1633,6 +1646,17 @@ void dMenu_Collect2D_c::setArrowMaxNum(u8 param_0) {
 
 #if TARGET_PC
 void dMenu_Collect2D_c::setWalletSizeNum(u16 i_walletSize) {
+    // HD 0x029b2ed0: the Wii U layout adds item_1_3 for the 9999 wallet (wallet size 3).
+    if (J2DPane* p = mpScreen->search(MULTI_CHAR('item_1_3'))) {
+        p->hide();
+        if (i_walletSize == 3) {
+            p->show();
+            mpScreen->search(MULTI_CHAR('item_1_0'))->hide();
+            mpScreen->search(MULTI_CHAR('item_1_1'))->hide();
+            mpScreen->search(MULTI_CHAR('item_1_2'))->hide();
+            return;
+        }
+    }
     switch (i_walletSize) {
     case WALLET:
         mpScreen->search(MULTI_CHAR('item_1_0'))->show();
@@ -2126,6 +2150,11 @@ void dMenu_Collect2D_c::hdCursorMove() {
     int x = ox;
     int y = oy;
     const bool havePrev = s_hdPX != 0xFF;
+    // PC: the amiibo logo is the cell (4, 4), between Save (0, 4) and Options (8, 4).
+    const bool amiiboOn = amiiboSlotOn();
+    auto valid = [amiiboOn](int cx, int cy) {
+        return hdValid(cx, cy) || (amiiboOn && cx == 4 && cy == 4);
+    };
     const bool right = mpStick->checkRightTrigger();
     const bool left = !right && mpStick->checkLeftTrigger();
     if (left && x != 0) {
@@ -2136,7 +2165,7 @@ void dMenu_Collect2D_c::hdCursorMove() {
             int t = x;
             do {
                 t--;
-                if (hdValid(t, y)) {
+                if (valid(t, y)) {
                     x = t;
                     break;
                 }
@@ -2153,7 +2182,7 @@ void dMenu_Collect2D_c::hdCursorMove() {
             int t = x;
             do {
                 t++;
-                if (hdValid(t, y)) {
+                if (valid(t, y)) {
                     x = t;
                     break;
                 }
@@ -2210,7 +2239,7 @@ void dMenu_Collect2D_c::hdCursorMove() {
             }
         }
     }
-    if (!hdValid(x, y)) {
+    if (!valid(x, y)) {
         x = ox;
         y = oy;
     }
@@ -2219,6 +2248,14 @@ void dMenu_Collect2D_c::hdCursorMove() {
         s_hdPY = oy;
         s_hdX = x;
         s_hdY = y;
+        if (x == 4 && y == 4) {
+            // The GC cursor stays on its cell; Save / Options show unselected.
+            Z2GetAudioMgr()->seStart(Z2SE_SY_CURSOR_OPTION, NULL, 0, 0, 1.0f, 1.0f, -1.0f, -1.0f, 0);
+            amiiboSelect(true);
+            hdSetCursorParam();
+            return;
+        }
+        mAmiiboSel = false;
         field_0x259 = mCursorX;
         field_0x25a = mCursorY;
         mCursorX = s_hdGcX[y][x];
@@ -2232,6 +2269,38 @@ void dMenu_Collect2D_c::hdCursorMove() {
         hdSetCursorParam();
         setItemNameString(mCursorX, mCursorY);
     }
+}
+
+// PC: A (or a click) on the amiibo logo asks for an amiibo, as touching the GamePad does on Wii U.
+void dMenu_Collect2D_c::amiiboActivate() {
+    if (mpAmiibo != NULL && mAmiiboUsable && !mpAmiibo->isActive() &&
+        mDoGph_gInf_c::getFader()->mStatus == 1)
+    {
+        dAmiiboSession_c::sound(6);
+        mpAmiibo->requestTouch();
+    }
+}
+
+void dMenu_Collect2D_c::amiiboPointerEnter() {
+    s_hdPX = s_hdX;
+    s_hdPY = s_hdY;
+    s_hdX = 4;
+    s_hdY = 4;
+    amiiboSelect(true);
+    hdSetCursorParam();
+}
+
+void dMenu_Collect2D_c::amiiboPointerLeave(u8 i_gcX, u8 i_gcY) {
+    for (int y = 0; y < 5; y++) {
+        for (int x = 0; x < 9; x++) {
+            if (hdValid(x, y) && s_hdGcX[y][x] == i_gcX && s_hdGcY[y][x] == i_gcY) {
+                s_hdX = x;
+                s_hdY = y;
+            }
+        }
+    }
+    mAmiiboSel = false;
+    hdSetCursorParam();
 }
 
 // Equipped frames (RPX 0x029b1bc8 / 0x029b1d58 / 0x029b1ec4): the frame of the equipped sword /
@@ -2454,6 +2523,10 @@ void dMenu_Collect2D_c::wait_proc() {
     if (pointerWait()) {
         return;
     }
+    if (mAmiiboSel && dMw_A_TRIGGER()) {
+        amiiboActivate();
+        return;
+    }
 #endif
 
     if (dMw_A_TRIGGER()) {
@@ -2540,7 +2613,7 @@ void dMenu_Collect2D_c::wait_proc() {
             u16 a = 0;
             if ((y == 0 && x >= 4 && x <= 6) || (y == 1 && ((x >= 6 && x <= 7) || (x >= 3 && x <= 4)))) {
                 a = owned && !mIsWolf ? 0x436 : 0;  // "Equip"
-            } else if (y == 4 && (x == 0 || x == 8)) {
+            } else if (y == 4 && (x == 0 || x == 8 || (x == 4 && mAmiiboSel))) {
                 a = 0x40C;
             } else if (y == 3 && owned) {
                 bool open = false;
@@ -2655,16 +2728,38 @@ void dMenu_Collect2D_c::pointerActivateCurrent() {
 
 bool dMenu_Collect2D_c::pointerWait() {
     dusk::menu_pointer::begin_context(dusk::menu_pointer::Context::Collection);
+    if (amiiboSlotOn()) {
+        f32 lx, ly, lw, lh;
+        amiiboLogoBox(lx, ly, lw, lh);
+        if (dusk::menu_pointer::hit_rect(lx, ly, lx + lw, ly + lh, 4.0f)) {
+            dusk::menu_pointer::set_hover_target(static_cast<dusk::menu_pointer::TargetId>(7 * 6));
+            if (!mAmiiboSel) {
+                mDoAud_seStart(Z2SE_SY_MENU_CURSOR_COMMON, NULL, 0, 0);
+                amiiboPointerEnter();
+            }
+            if (dusk::menu_pointer::consume_click()) {
+                amiiboActivate();
+                return true;
+            }
+            return false;
+        }
+    }
     for (u8 y = 0; y < 6; ++y) {
         for (u8 x = 0; x < 7; ++x) {
             if (getItemTag(x, y, true) == 0 || !dusk::menu_pointer::hit_pane(mpSelPm[x][y], 8.0f)) {
                 continue;
             }
             dusk::menu_pointer::set_hover_target(static_cast<dusk::menu_pointer::TargetId>(x + y * 7));
-            if (mCursorX != x || mCursorY != y) {
+            const bool wasAmiibo = mAmiiboSel;
+            if (mCursorX != x || mCursorY != y || wasAmiibo) {
                 mDoAud_seStart(Z2SE_SY_MENU_CURSOR_COMMON, NULL, 0, 0);
                 mCursorX = x;
                 mCursorY = y;
+                if (collectRevo()) {
+                    // Keep the Wii U cell in step: the cursor shape (hdSetCursorParam) and the
+                    // stick navigation read it.
+                    amiiboPointerLeave(x, y);
+                }
                 cursorPosSet();
                 setItemNameString(mCursorX, mCursorY);
             }
@@ -3015,6 +3110,13 @@ void dMenu_Collect2D_c::insect_close_proc() {
 }
 
 void dMenu_Collect2D_c::_move() {
+#if TARGET_PC
+    if (amiiboMove()) {
+        // The amiibo window takes the input (Wii U: the collection waits for the session).
+        setHIO(false);
+        return;
+    }
+#endif
     u8 last_process = mProcess;
     (this->*process[last_process])();
     if (mProcess != last_process) {
@@ -3195,7 +3297,10 @@ void dMenu_Collect2D_c::_draw() {
         mpString->drawOutFontLocal(textBox0, -1.0f);
     }
 #if TARGET_PC
-    if (collectRevo() && mpSelPm[mCursorX][mCursorY] != NULL) {
+    amiiboDrawLogo(grafPort);
+    if (collectRevo() && mAmiiboSel) {
+        // PC: no cursor on the amiibo logo, the logo grows instead (amiiboDrawLogo).
+    } else if (collectRevo() && mpSelPm[mCursorX][mCursorY] != NULL) {
         // The cursor follows the drawn (stretched) cell: its global vertices include the screen
         // scale and offset, which CPaneMgr::getGlobalVtxCenter (dSelect_cursor_c::update) does not.
         J2DPane* cell = mpSelPm[mCursorX][mCursorY]->getPanePtr();
@@ -3240,6 +3345,9 @@ void dMenu_Collect2D_c::_draw() {
         }
     }
 #endif
+#if TARGET_PC
+    if (!mAmiiboSel)
+#endif
     mpDrawCursor->draw();
 }
 
@@ -3255,6 +3363,12 @@ bool dMenu_Collect2D_c::isKeyCheck() {
 }
 
 bool dMenu_Collect2D_c::isOutCheck() {
+#if TARGET_PC
+    // Wii U 0x02a156b8: +0x2f1 != 0 closes the collection (9: Wolf Link read, enter the cave).
+    if (mAmiiboNext != 0 && (mpAmiibo == NULL || !mpAmiibo->isActive())) {
+        return true;
+    }
+#endif
     return false;
 }
 
@@ -4028,6 +4142,9 @@ void dMenu_Collect2DTop_c::draw() {
         mpCollect2D->getIconScreen()->draw(0.0f, 0.0f, graf_port);
 #endif
     }
+#if TARGET_PC
+    mpCollect2D->amiiboDraw(graf_port);
+#endif
 }
 
 dMenu_Collect_c::dMenu_Collect_c(JKRExpHeap* param_0, STControl* param_1, CSTControl* param_2) {
@@ -4069,3 +4186,401 @@ void dMenu_Collect_c::draw() {
     IF_DUSK_BLOCK_END
     mpCollect2D->drawTop();
 }
+
+#if TARGET_PC
+// ---- TPHD amiibo on the Collection screen ----------------------------------------------------
+// Wii U: the collection menu (ctor 0x029bc1c0) owns an amiibo session in read mode with the handler
+// 0x029bb214; dMw (0x02a156b8) updates it every frame through 0x029bc3ec while the collection waits
+// (no pending exit, +0x2f1 == 0). The Wii U reads amiibo on the GamePad at any time and shows the
+// amiibo logo at the bottom; on PC that logo is a cell between Save and Options, and A on it opens
+// the list of dumps.
+
+namespace {
+
+namespace amiibo = dusk::tphd::amiibo;
+
+// Wii U 0x029bc3ec: the notices are checked once per collection opening (+0xc); the "shown" flags
+// are in the file (0x10145e00 .. 0x10145e02, here dSv_reserve_c::tphdAmiiboFlag).
+bool s_amiiboNoticeCheck = false;
+
+// RPX 0x029b0448 (part): where the Wolf Link amiibo cannot be used. The stage and room checks are
+// ported; the ones on Wii U Link fields (+0x56e, vtable +0x324 / +0x32c, +0x305c / +0x3080, actor
+// 0x261 on F_SP109) are not mapped to the GC Link yet.
+bool amiiboWolfLinkBlocked() {
+    const char* stage = dComIfGp_getStartStageName();
+    const int room = dComIfGp_getStartStageRoomNo();
+    static const char* const kStages[] = {"D_MN09A", "D_MN09B", "D_MN09C", "F_SP200", "D_MN08D"};
+    for (const char* name : kStages) {
+        if (std::strcmp(stage, name) == 0) {
+            return true;
+        }
+    }
+    if (std::strncmp(stage, "D_MN", 4) == 0 && room >= 50 && room <= 52) {
+        return true;  // dungeon boss rooms
+    }
+    if (std::strcmp(stage, "D_MN08A") == 0 && room == 10) {
+        return true;
+    }
+    if (daPy_getPlayerActorClass() != NULL && room == 1 && std::strcmp(stage, "F_SP112") == 0) {
+        return true;
+    }
+    return false;
+}
+
+// RPX 0x029bc38c: a notice of the collection was confirmed, back to reading amiibo.
+int amiiboNoticeHandler(dAmiiboSession_c* i_session, void* i_this) {
+    dAmiiboSession_c::sound(6);
+    i_session->setMode(amiibo::MODE_READ);
+    i_session->setHandler(&dMenu_Collect2D_c::amiiboHandler, i_this);
+    return 0;
+}
+
+}  // namespace
+
+void dMenu_Collect2D_c::amiiboCreate(JKRArchive* i_arc) {
+    (void)i_arc;
+    mpAmiibo = JKR_NEW dAmiiboSession_c(amiibo::MODE_READ);
+    mpAmiibo->setHandler(&amiiboHandler, this);
+    s_amiiboNoticeCheck = true;
+    mAmiiboNext = 0;
+    mAmiiboHeartCnt = 0;  // 0x029bc670
+    mAmiiboArrowCnt = 0;
+    mAmiiboCntWait = 0;
+    mAmiiboSel = false;
+    mAmiiboLogoAlpha = 0;
+    mAmiiboLogoTimer = 0;
+
+    // Wii U 0x0200333c (created by the session ctor 0x02004a88): z_amiibo_logo.bti of Always.arc,
+    // drawn by the session (0x02003824) under the collection, centred at (308, 421) (0x029bc1c0
+    // passes DAT_10094384 / DAT_10094388 and anchor 4).
+    ResTIMG* logo = (ResTIMG*)dComIfG_getObjectRes("Always", "z_amiibo_logo.bti");
+    if (logo != NULL) {
+        mpAmiiboLogo = JKR_NEW J2DPicture(logo);
+    }
+}
+
+void dMenu_Collect2D_c::amiiboDelete() {
+    JKR_DELETE(mpAmiibo);
+    mpAmiibo = NULL;
+    JKR_DELETE(mpAmiiboLogo);
+    mpAmiiboLogo = NULL;
+}
+
+// PC: the logo is a cell of the bottom row (Save - amiibo - Options), selectable with the cursor.
+// It is there from event 0x0610 (M_019), when the Wii U starts reading amiibo (notice 0x609).
+bool dMenu_Collect2D_c::amiiboSlotOn() const {
+    return mpAmiibo != NULL && mpAmiiboLogo != NULL && collectRevo() && dComIfGs_isEventBit(0x0610);
+}
+
+// 0x0200333c: size = texture size * (808 / 1920, 448 / 1080) TV units (the 1920 x 1080 TV seen
+// as 808 x 448 units, x from -100), placed by its centre (anchor 4) at (308, 421).
+void dMenu_Collect2D_c::amiiboLogoBox(f32& o_x, f32& o_y, f32& o_w, f32& o_h) const {
+    const ResTIMG* tex = mpAmiiboLogo->getTexture(0) != NULL ? mpAmiiboLogo->getTexture(0)->getTexInfo() : NULL;
+    const f32 tw = tex != NULL ? static_cast<f32>(static_cast<u16>(tex->width)) : 0.0f;
+    const f32 th = tex != NULL ? static_cast<f32>(static_cast<u16>(tex->height)) : 0.0f;
+    const f32 unit = dusk::tphd::revoWidth() / 808.0f;  // drawn units per Wii U TV unit
+    o_w = tw * 808.0f / 1920.0f * unit;
+    o_h = th * 448.0f / 1080.0f;
+    o_x = dusk::tphd::revoMinX() + (308.0f + 100.0f) * unit - o_w * 0.5f;
+    o_y = 421.0f - o_h * 0.5f;
+}
+
+void dMenu_Collect2D_c::amiiboSelect(bool i_sel) {
+    if (mAmiiboSel == i_sel) {
+        return;
+    }
+    mAmiiboSel = i_sel;
+    if (i_sel) {
+        // Save / Options both unselected; no item name or description for the logo.
+        for (u64 tag : {MULTI_CHAR('save_n'), MULTI_CHAR('option_n')}) {
+            if (J2DPane* p = mpScreen->search(tag)) {
+                p->scale(1.0f, 1.0f);
+            }
+        }
+        setItemNameStringNull();
+    } else {
+        cursorPosSet();
+        setItemNameString(mCursorX, mCursorY);
+    }
+}
+
+bool dMenu_Collect2D_c::amiiboMove() {
+    if (mpAmiibo == NULL) {
+        return false;
+    }
+    if (mAmiiboSel && !amiiboSlotOn()) {
+        amiiboSelect(false);
+    }
+    // RPX 0x029bc6f8: once the amiibo sounds are done, one sound per heart (every 4 frames) or per
+    // two arrows (every 2 frames, the last one with the other sound) given by the amiibo.
+    if ((mAmiiboHeartCnt > 0 || mAmiiboArrowCnt > 0) && !dAmiiboSession_c::isSoundBusy()) {
+        if (mAmiiboCntWait == 0) {
+            if (mAmiiboHeartCnt < 1) {
+                mDoAud_seStart(mAmiiboArrowCnt == 1 ? Z2SE_CONSUM_INC_CNT_2 : Z2SE_CONSUM_INC_CNT_1,
+                               NULL, 0, 0);
+                if (--mAmiiboArrowCnt > 0) {
+                    mAmiiboCntWait = 1;
+                }
+            } else {
+                mDoAud_seStart(Z2SE_HEART_PIECE_GET, NULL, 0, 0);
+                if (--mAmiiboHeartCnt > 0) {
+                    mAmiiboCntWait = 3;
+                }
+            }
+        } else {
+            mAmiiboCntWait--;
+        }
+    }
+    // Wii U 0x02a156b8: only while the collection waits for input; amiibo work from event 0x0610
+    // (M_019, the forest spirit revived), as the notice 0x609 says.
+    mAmiiboUsable = mProcess == 0 && mSubWindowOpenCheck == 0 && mAmiiboNext == 0 &&
+                    dComIfGs_isEventBit(0x0610);
+    if (mAmiiboUsable && !mpAmiibo->isActive()) {
+        // RPX 0x029bc3ec: the notices shown once (amiibo available, new Cave of Shadows sections).
+        u32 notice = 0;
+        if (s_amiiboNoticeCheck) {
+            dSv_reserve_c& rsv = dComIfGs_getSaveData()->getReserve();
+            if (rsv.tphdAmiiboFlag(0) == 0) {
+                if (dComIfGs_isEventBit(0x0610)) {
+                    rsv.tphdAmiiboFlag(0) = 1;
+                    notice = 0x609;
+                }
+            } else if (rsv.tphdAmiiboFlag(1) == 0) {
+                if (dComIfGs_isEventBit(0x7001) && dComIfGs_isEventBit(0x5420)) {
+                    rsv.tphdAmiiboFlag(1) = 1;
+                    notice = 0x60a;
+                }
+            } else if (rsv.tphdAmiiboFlag(2) == 0 && dComIfGs_isEventBit(0x7002) &&
+                       dComIfGs_isEventBit(0x7101))
+            {
+                rsv.tphdAmiiboFlag(2) = 1;
+                notice = 0x60b;
+            }
+            s_amiiboNoticeCheck = false;
+        }
+        if (notice != 0) {
+            dAmiiboSession_c::sound(5);
+            mpAmiibo->setHandler(&amiiboNoticeHandler, this);
+            mpAmiibo->showInfo(notice, 0x5f3, 0x5f3, 0x5f3);
+        }
+    }
+    mpAmiibo->update(mAmiiboUsable);
+    return mpAmiibo->isActive();
+}
+
+void dMenu_Collect2D_c::amiiboDrawLogo(J2DGrafContext* i_graf) {
+    if (mpAmiibo == NULL) {
+        return;
+    }
+    if (mpAmiiboLogo != NULL) {
+        // 0x02003708: fade in by 0x1a / out by 0x33 per frame, RGB pulsing 191 +- 32 with a period
+        // of 60 frames (sine table 0x1019ab84, index t * 0x8000 / 30).
+        mAmiiboLogoTimer++;
+        const int target = amiiboSlotOn() && mProcess == 0 ? 0xff : 0;
+        int a = mAmiiboLogoAlpha;
+        a = a < target ? std::min(target, a + 0x1a) : std::max(target, a - 0x33);
+        mAmiiboLogoAlpha = static_cast<u8>(a);
+        const f32 ang = static_cast<f32>((mAmiiboLogoTimer * 0x8000 / 0x1e) & 0xffff) *
+                        (2.0f * 3.14159265f / 65536.0f);
+        const u8 c = static_cast<u8>(32.0f * std::sin(ang) + 191.0f);
+        if (a != 0) {
+            f32 x, y, w, h;
+            amiiboLogoBox(x, y, w, h);
+            // PC: selected, the logo grows (like Save / Options) instead of showing the cursor.
+            const f32 k = mAmiiboSel ? 1.15f : 1.0f;
+            x -= w * (k - 1.0f) * 0.5f;
+            y -= h * (k - 1.0f) * 0.5f;
+            w *= k;
+            h *= k;
+            mpAmiiboLogo->setBlackWhite(JUtility::TColor(0, 0, 0, 0), JUtility::TColor(c, c, c, 0xff));
+            mpAmiiboLogo->setAlpha(static_cast<u8>(a));
+            i_graf->setup2D();
+            dusk::tphd::RevoClip revoClip;
+            mpAmiiboLogo->draw(x, y, w, h, false, false, false);
+        }
+    }
+    i_graf->setup2D();
+}
+
+void dMenu_Collect2D_c::amiiboDraw(J2DGrafContext* i_graf) {
+    if (mpAmiibo == NULL) {
+        return;
+    }
+    i_graf->setup2D();
+    mpAmiibo->draw();
+}
+
+// RPX 0x029bb214: the amiibo read on the Collection screen.
+int dMenu_Collect2D_c::amiiboHandler(dAmiiboSession_c* i_session, void* i_this) {
+    dMenu_Collect2D_c* self = static_cast<dMenu_Collect2D_c*>(i_this);
+    const u32 result = i_session->getResult();
+    // Any error but "not a Wolf Link" (0xa7e00002, the read of another amiibo) is an error message.
+    if ((result & 0x80000000) != 0 && result != amiibo::kResultNotWolfLink) {
+        return dAmiiboSession_c::defaultHandler(i_session, i_this);
+    }
+    auto showMsg = [&](u32 m) {
+        dAmiiboSession_c::sound(5);
+        i_session->setMessage(m);
+        i_session->setButtons(0x5f3, 0x5f3, 0x5f3, -1);
+        return 1;
+    };
+    // The message shown is confirmed: back to reading.
+    auto done = [&]() {
+        dAmiiboSession_c::sound(6);
+        return 0;
+    };
+    // 0x029b0fc8: floor of the cave Link is on.
+    auto caveFloor = [&]() -> s8 {
+        int room = -1;
+        if (daPy_getPlayerActorClass() != NULL) {
+            room = fopAcM_GetRoomNo(daPy_getPlayerActorClass());
+        }
+        if (room < 0) {
+            room = dComIfGp_getStartStageRoomNo();
+        }
+        return (s8)dusk::tphd::los_floor_index(room);
+    };
+    dusk::tphd::LosState* cave = dusk::tphd::los_state();
+    const u32 cur = i_session->getMessage();
+    switch (amiibo::type()) {
+    case amiibo::TYPE_ZELDA: {
+        // Zelda / Sheik: the hearts are filled, once a day per amiibo (0x02aa74f4).
+        if (cur == 0x60d || cur == 0x612 || cur == 0x615) {
+            return done();
+        }
+        const int day = amiibo::daily_use(amiibo::tag_info(), dComIfGs_getDataNum(), true);
+        if (day != 0) {
+            return showMsg(day == 2 ? 0x615 : 0x612);  // 10 a day / already used today
+        }
+        if (cave != NULL) {
+            // the floors where it was used, for the record (+0x13..+0x1c)
+            for (s8& z : cave->zeldaUsed) {
+                if (z < 0) {
+                    z = caveFloor();
+                    break;
+                }
+            }
+        }
+        dAmiiboSession_c::sound(0);
+        const int full = (dComIfGs_getMaxLife() / 5) * 4;
+        self->mAmiiboHeartCnt = (full - dComIfGs_getLife() + 3) / 4;  // 0x029bb1dc
+        self->mAmiiboArrowCnt = 0;
+        dComIfGs_setLife(full);
+        showMsg(0x60d);  // "Your vitality has been restored."
+        i_session->setHold(0x14);
+        return 1;
+    }
+    case amiibo::TYPE_LINK: {
+        // Link: the arrows are filled, once a day per amiibo; not in the cave, only with the bow.
+        if (cave != NULL) {
+            return cur != 0x60c ? showMsg(0x60c) : done();
+        }
+        if (!checkItemGet(dItemNo_BOW_e, 1)) {
+            return cur != 0x60f ? showMsg(0x60f) : done();
+        }
+        if (cur == 0x60e || cur == 0x612 || cur == 0x615) {
+            return done();
+        }
+        const int day = amiibo::daily_use(amiibo::tag_info(), dComIfGs_getDataNum(), true);
+        if (day != 0) {
+            return showMsg(day == 2 ? 0x615 : 0x612);
+        }
+        dAmiiboSession_c::sound(0);
+        const int max = dComIfGs_getArrowMax();
+        self->mAmiiboArrowCnt = (max - dComIfGs_getArrowNum() + 1) / 2;  // 0x029bb1f8
+        self->mAmiiboHeartCnt = 0;
+        // Wii U also writes the max to 0x10167f4d (play area, not mapped).
+        dComIfGs_setArrowNum(max);
+        showMsg(0x60e);  // "You have recovered arrows."
+        i_session->setHold(0x14);
+        return 1;
+    }
+    case amiibo::TYPE_GANONDORF: {
+        // Ganondorf: after a Yes, Link takes double damage until the game over or the title.
+        if (cur == 0x614) {
+            return done();
+        }
+        if (cur == 0x610 || cur == 0x611) {
+            if (i_session->getSelect() != 0) {
+                dAmiiboSession_c::sound(7);  // No
+                return 0;
+            }
+            if (cave != NULL) {
+                cave->ganonUsed = caveFloor();  // +0x12, for the record
+            }
+            dAmiiboSession_c::sound(6);
+            dAmiiboSession_c::sound(3);
+            amiibo::set_ganondorf(true);
+            return 0;
+        }
+        if (amiibo::ganondorf_active()) {
+            return showMsg(0x614);  // already doubled
+        }
+        dAmiiboSession_c::sound(0);
+        dAmiiboSession_c::sound(5);
+        dAmiiboSession_c::sound(2);
+        // 0x611 when Hero Mode (0x1014551f) already doubles the damage; PC: the damage multiplier.
+        i_session->setMessage(dusk::getSettings().game.damageMultiplier.getValue() >= 2 ? 0x611 : 0x610);
+        i_session->setButtons(0x618, 0x619, 0x5f3, 1);  // Yes / No, cursor on No
+        i_session->setHold(0x14);
+        return 1;
+    }
+    case amiibo::TYPE_WOLF_LINK:
+        break;
+    default:
+        return dAmiiboSession_c::defaultHandler(i_session, i_this);
+    }
+    if (dusk::tphd::LosState* los = dusk::tphd::los_state()) {
+        // 0x029bb214, Wolf Link inside the cave: once per run, only the amiibo that opened the
+        // cave, it gives back the hearts saved on it (+0x12, quarters) up to the max life.
+        const u32 cur = i_session->getMessage();
+        if (cur == 0x60d || cur == 0x613 || cur == 0x622 || cur == 0x624) {
+            dAmiiboSession_c::sound(6);
+            return 0;
+        }
+        const dusk::tphd::LosEntryAmiibo& entry = dusk::tphd::los_entry_amiibo();
+        const u8* tag = reinterpret_cast<const u8*>(&amiibo::tag_info());
+        if (!entry.valid || !dusk::tphd::los_same_tag(tag, entry.tag)) {
+            return showMsg(0x622);  // hold the amiibo you entered the cave with
+        }
+        if (los->wolfLinkUsed >= 0) {
+            return showMsg(0x613);  // cannot be used again until the next time in the cave
+        }
+        const int hearts = (s8)amiibo::app_area()[0x12];
+        if (hearts < 1) {
+            return showMsg(0x624);  // cannot use this amiibo yet
+        }
+        int add = (dComIfGs_getMaxLife() / 5) * 4 - dComIfGs_getLife();
+        if (hearts < add) {
+            add = hearts;
+        }
+        dComIfGs_setLife(dComIfGs_getLife() + add);
+        int room = -1;
+        if (daPy_getPlayerActorClass() != NULL) {
+            room = fopAcM_GetRoomNo(daPy_getPlayerActorClass());
+        }
+        if (room < 0) {
+            room = dComIfGp_getStartStageRoomNo();
+        }
+        los->wolfLinkUsed = (s8)dusk::tphd::los_floor_index(room);
+        showMsg(0x60d);  // "Your vitality has been restored."
+        i_session->setHold(0x14);
+        return 1;
+    }
+    if (amiiboWolfLinkBlocked()) {
+        // 0x029b0448: Wolf Link cannot be used here
+        if (i_session->getMessage() != 0x5fa) {
+            return showMsg(0x5fa);
+        }
+        dAmiiboSession_c::sound(6);
+        return 0;
+    }
+    // 0x029bb214 (Wolf Link, outside the cave): 0x02904894 keeps the amiibo of the run and the
+    // collection closes with +0x2f1 = 9; dMw then opens the save menu in mode 6.
+    dusk::tphd::los_set_entry_amiibo(reinterpret_cast<const u8*>(&amiibo::tag_info()), amiibo::app_area());
+    dAmiiboSession_c::sound(6);
+    self->mAmiiboNext = 9;
+    return 0;
+}
+
+#endif

@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_name.h"
 #include "JSystem/J2DGraph/J2DTextBox.h"
@@ -234,7 +235,7 @@ void dName_c::_create() {
     g_nmHIO.field_0x4 = -1;
 #if TARGET_PC
     // Wii U dNm_HIO_c ctor (RPX 0x02a8a5d8): menu button scale 1.1 (GC 1.3), letter scale 1.4.
-    g_nmHIO.mMenuScale = dusk::tphd_active() ? 1.1f : 1.3f;
+    g_nmHIO.mMenuScale = dusk::tphd::hd_ui(dusk::tphd::Ui::Name) ? 1.1f : 1.3f;
 #endif
     screenSet();
 
@@ -1700,7 +1701,7 @@ void dName_c::nameWide() {
         pane->translate(entry.origTransX, entry.origTransY);
     }
 
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Name)) {
         // Wii U: the keyboard (zelda_player_name.blo of the HD playerName.arc, screenSet RPX
         // 0x02a8a874) is drawn on the stretched file select pane, and J2DPane::draw (0x02b34334)
         // squeezes back every 'n_43' pane: the letters m_xx_y, the typed name_0x and the
@@ -2254,7 +2255,7 @@ void dDlst_NameIN_c::draw() {
 #if TARGET_PC
         // Wii U: the keyboard spans the TV like every Revo layout (608 -> TV width); its 'n_43'
         // panes are squeezed back in dName_c::nameWide.
-        if (dusk::tphd_active()) {
+        if (dusk::tphd::hd_ui(dusk::tphd::Ui::Name)) {
             stretchX = dusk::tphd::subscreenScaleX();
         }
 #endif

@@ -4,6 +4,7 @@
  */
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_meter2.h"
 #include "JSystem/JKernel/JKRExpHeap.h"
@@ -2982,7 +2983,7 @@ void dMeter2_c::alphaAnimeButton() {
     // Wii U ZeldaItemScreen input 0x02b000bc: while the item explain is open the HUD stays: A =
     // "Back" (do status DAT_1014b62d = 0x12), B shows the sword (B status DAT_1014b655 = 0) and
     // X / Y / R the equipped items.
-    const bool hdExplain = dusk::tphd_active() && dMeter2Info_getItemExplainWindowStatus();
+    const bool hdExplain = dusk::tphd::hd_ui(dusk::tphd::Ui::Hud) && dMeter2Info_getItemExplainWindowStatus();
     dMsgObject_c* msgObject = dMsgObject_getMsgObjectClass();
     if (hdExplain) {
         mpMeterDraw->setAlphaButtonAnimeMax();

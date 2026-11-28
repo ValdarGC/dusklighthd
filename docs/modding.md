@@ -1252,6 +1252,22 @@ GameCube Dusklight and `is_active` returns false. Use this service to adapt a mo
 | `get_tv_stretch` / `get_n43_squeeze` | how Revo screens are stretched over the 16:9 box and how `n_43` panes are squeezed back |
 | `apply_n43` / `draw_revo_screen` | draw a Revo `J2DScreen` the way the Wii U does (in the 16:9 box, clipped to it) |
 | `reload_texture_packs` | rescan the `tphd_*` texture packs |
+| `set_ui_aware` | mark this mod as TPHD UI-aware so its hooks on HUD/menus keep Wii U layouts instead of falling back to GC |
+| `is_screen_hd` | true when TPHD mode is on and the given UI screen (`0..15`) is using the Wii U layout |
+
+**Which layout a hooked screen uses.** When a mod hooks a member of a GameCube screen class
+(`dMeter2Draw_c::draw`, `dMenu_Collect2D_c::...`), that screen switches to the GameCube layout from
+the next scene, so a mod written for the GameCube applies to the UI it expects. To modify the Wii U
+layouts instead:
+
+- hook the TPHD members of the screen (`hd*`, `tphd*`, `*Revo*`, e.g. `dMenu_Ring_c::hdDraw`,
+  `dMeterButton_c::screenInitButtonRevo`): a mod that does keeps that screen on the Wii U layout;
+- or call `set_ui_aware(ctx, true)` to keep every screen on the Wii U layout;
+- user texture packs in `<data folder>/texture_replacements/<mod id or name>/` (GC `tex1_*` and
+  TPHD `tphd_*` files) only apply while that mod is active, over the mod's own textures; packs in
+  other folders always apply, below every mod;
+- replace Wii U files with overlays at their Wii U paths (`res/LayoutRevo/*.arc`, single files
+  inside them), and their textures with `tphd_*` textures (see the texture section).
 
 ```cpp
 IMPORT_OPTIONAL_SERVICE(TphdService, svc_tphd);
@@ -1289,11 +1305,12 @@ window.
   *TPHD Textures* tool in the Tools menu exports every Wii U texture with these names, sorted by
   stage / object / UI / particle, with an `index.txt` per folder). DDS files may carry their mip
   levels, PNG files take `_mipN` sidecars. They are read from the `texture_replacements` folder
-  (any subfolder) and load immediately. `tphd_*` packs are only used in TPHD mode, and GameCube
-  hash packs (`tex1_*`) in `texture_replacements` are only loaded outside it. Textures a mod
-  registers through `TextureService` use GameCube hashes, so in TPHD mode they only match the few
-  textures still loaded from the GameCube disc. Mod bundles cannot ship `tphd_*` packs through
-  `TextureService` yet: distribute them as a folder for `texture_replacements`.
+  (any subfolder) and load immediately. Mod bundles (`.dusk`) can also ship `tphd_*` files directly
+  inside their `textures/` folder (with `_mipN` sidecars for PNG); mod textures win over user
+  `texture_replacements` packs. `tphd_*` packs are only used in TPHD mode, and GameCube hash packs
+  (`tex1_*`) in `texture_replacements` are only loaded outside it. When a mod ships `tex1_*`
+  textures, Link and equipment archives are served as hybrid archives (Wii U models with GC texture
+  blocks) so GC cosmetic mods work on HD models too.
 - **Archives**: a mod overlay file replaces the Wii U file at the same path (mod files win over
   the HD content). Wii U archives keep their textures in the `.pack.gz` next to them, so a
   replaced archive gets no HD textures: ship its images inside the archive (regular BTI), or leave

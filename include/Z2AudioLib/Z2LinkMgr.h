@@ -80,8 +80,10 @@ public:
     /* 0x90 Z2LinkSoundStarter */
     /* 0x94 */ Z2SoundObjSimple mKantera;
 #if TARGET_PC
-    /* 0xB4 */ Z2SoundObjSimple mGhostKantera;
-    u8 mGhostKanteraState;
+    // TPHD Ghost Lantern sound: static (there is one Link) so the class keeps the layout of the
+    // other builds; daAlink_c embeds it and code mods use daAlink_c member offsets.
+    static Z2SoundObjSimple mGhostKantera;
+    static u8 mGhostKanteraState;
 #endif
     /* 0xB4 */ Vec field_0xb4;
     /* 0xC0 */ u8 mLinkState;

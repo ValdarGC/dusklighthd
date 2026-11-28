@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "d/d_msg_scrn_arrow.h"
 #include "JSystem/J2DGraph/J2DAnmLoader.h"
@@ -15,7 +16,7 @@ extern JKRArchive* g_tphdMsgRes0RevoArchive;
 
 static bool hdArrowRevo() {
     static int s_state = -1;
-    if (!dusk::tphd_active() || g_tphdMsgRes0RevoArchive == NULL) {
+    if (!dusk::tphd::hd_ui(dusk::tphd::Ui::Message) || g_tphdMsgRes0RevoArchive == NULL) {
         return false;
     }
     if (s_state < 0) {
@@ -117,7 +118,7 @@ void dMsgScrnArrow_c::draw() {
 #endif
     J2DGrafContext* graf_ctx = dComIfGp_getCurrentGrafPort();
 #if TARGET_PC
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Message)) {
         const f32 sx = dusk::tphd::subscreenScaleX();
         mpScreen->scale(sx, 1.0f);
         {

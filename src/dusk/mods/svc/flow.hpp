@@ -20,6 +20,11 @@ inline constexpr uint16_t kCustomMessageMin = 0x8000;
 inline constexpr uint16_t kCustomMessageMax = 0xfeff;
 inline constexpr uint16_t kCustomQueryMin = 0x8000;
 inline constexpr uint8_t kCustomEventMin = 0x80;
+// Engine tables (d_msg_flow.cpp): the GC 53 queries / 43 events plus the TPHD ones (Wii U flow
+// tables 0x101249dc: 55 queries, 46 events; event 44 = leave the Cave of Shadows). The mod SDK
+// counts (FLOW_*_BUILTIN_COUNT) stay the GC ones.
+inline constexpr uint16_t kEngineQueryCount = 55;
+inline constexpr uint8_t kEngineEventCount = 46;
 inline constexpr uint16_t kEnd = 0xffff;
 
 /* Associates a parsed BMG resource with its service group and validates its reserved ranges. */

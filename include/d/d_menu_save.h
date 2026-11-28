@@ -139,6 +139,20 @@ public:
         /* 0x3A */ PROC_MSG_WINDOW_OPEN,
         /* 0x3B */ PROC_MSG_WINDOW_CLOSE,
         /* 0x3C */ PROC_ERR_YES_NO_CURSOR_MOVE_ANM,
+#if TARGET_PC
+        /* 0x3D */ PROC_TPHD_CAVE_OPEN,
+        /* 0x3E */ PROC_TPHD_CAVE_SELECT,
+        /* 0x3F */ PROC_TPHD_CAVE_CLOSE,
+        PROC_TPHD_REC_OPEN,
+        PROC_TPHD_REC_COUNT,
+        PROC_TPHD_REC_CLOSE_WAIT,
+        PROC_TPHD_REC_YN_OPEN,
+        PROC_TPHD_REC_YN_SEL,
+        PROC_TPHD_REC_YN_CLOSE,
+        PROC_TPHD_REC_QUIT_SEL,
+        PROC_TPHD_REC_WRITE,
+        PROC_TPHD_REC_SAVE,
+#endif
     };
 
     dMenu_save_c();
@@ -402,6 +416,52 @@ public:
     /* 0x21A3 */ u8 field_0x21a3;
 #if TARGET_PC
     u8 mYesNoSelAnmCol;
+    // TPHD save menu mode 6 (Wolf Link amiibo on Collection): "Cave of Shadows" question with
+    // "Save and start" / "Cancel", then the normal save; dMw warps to D_SB11 when it was saved.
+    bool mTphdCave;
+    bool mTphdCaveSaved;
+    bool mTphdCaveYes;
+    // Mode 6 screen state (0x02a05xxx open, states 0x3d..0x40).
+    J2DAnmTransformKey* mTphdAmiAnm;  // param_1[0x5c]: zelda_file_select2.bck on amiibo_n / a_title
+    int mTphdAmiFrame;                // +0x178
+    int mTphdAmiEnd;                  // +0x17c
+    u8 mTphdOpenCnt;                  // +0x251
+    f32 mTphdMgY;                     // +0x106c: w_mg_n Y when opening
+    bool mTphdHasHearts;
+    bool mTphdTitleShown;             // +0x198
+    void tphdAmiAnmSet(int i_from, int i_to);
+    bool tphdAmiAnmStep();
+    void tphdCaveTitle(u16 i_msg);
+    void tphdFitCaveTitle();
+public:
+    void setTphdCave() { mTphdCave = true; }
+    bool isTphdCave() const { return mTphdCave; }
+    bool isTphdCaveSaved() const { return mTphdCaveSaved; }
+    bool tphdGameOver() const;
+    void tphdGameOverOpen();
+    void tphdCaveYesNoText(bool i_cave);
+    // Mode 7: the Cave of Shadows record (states 0x41..0x4b).
+    bool mTphdRecord;
+    bool mTphdRecQuit;
+    bool mTphdRecYes;
+    void setTphdRecord() { mTphdRecord = true; }
+    void tphdRecordOpen();
+    void tphdRecOpen();
+    void tphdRecCountStep();
+    void tphdRecCount();
+    void tphdRecCloseWait();
+    void tphdRecYnOpen();
+    void tphdRecYnSel();
+    void tphdRecYnClose();
+    void tphdRecQuitAsk();
+    void tphdRecQuitSel();
+    void tphdRecWrite();
+    void tphdRecSaveStart();
+    void tphdRecSave();
+    static int tphdRecAmiiboHandler(class dAmiiboSession_c* s, void* user);
+    void tphdCaveOpen();
+    void tphdCaveSelect();
+    void tphdCaveClose();
 #endif
 };
 

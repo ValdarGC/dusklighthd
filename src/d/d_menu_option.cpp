@@ -3,6 +3,7 @@
 //
 
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include <os.h>
 #include "JSystem/J2DGraph/J2DAnmLoader.h"
@@ -41,14 +42,14 @@ extern JKRArchive* g_tphdMain2DRevoArchive;
 
 #if TARGET_PC
 static inline bool optionRevo() {
-    return dusk::tphd_active();
+    return dusk::tphd::hd_ui(dusk::tphd::Ui::Option);
 }
 
 static void setOptionTextBoxString(J2DTextBox* textBox, u32 msgId) {
     if (!textBox) return;
     char buf[128];
     buf[0] = '\0';
-    if (dusk::tphd_active()) {
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::Option)) {
         dusk::tphd::getWiiUMsgString(msgId, buf, sizeof(buf));
     }
     if (buf[0] == '\0') {

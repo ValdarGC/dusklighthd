@@ -1,4 +1,5 @@
 #include "d/dolzel.h" // IWYU pragma: keep
+#include "dusk/tphd/HdUi.hpp"
 
 #include "JSystem/JKernel/JKRExpHeap.h"
 #include "m_Do/m_Do_ext.h"
@@ -27,6 +28,14 @@ static dMenu_Stamp_c* s_menuStamp = NULL;
 u8 g_dMw_tphdStampAutoOpen = 0;
 #endif
 #include "d/d_menu_window.h"
+#include "dusk/tphd/LosTable.hpp"
+
+#if TARGET_PC
+// Save menu opened by the Wolf Link amiibo on Collection (Wii U save mode 6).
+static bool s_tphdCaveSave = false;
+// Section end (Wii U dMw + 0x166 -> state 0x2f, save mode 7).
+static bool s_tphdCaveRecord = false;
+#endif
 
 #include "d/d_camera.h"
 #include "d/d_menu_window_HIO.h"
@@ -204,7 +213,7 @@ BOOL dMw_START_TRIGGER() {
 // TPHD (Wii U Pro Controller): START opens / closes the item screen and d-pad down opens the
 // collection / save screen (the GC uses START for the collection and d-pad up / down for the ring).
 static bool dMw_tphdButtons() {
-    return dusk::tphd_active();
+    return dusk::tphd::hd_ui(dusk::tphd::Ui::Ring);
 }
 BOOL dMw_collectOpenTrigger() {
     if (dMw_tphdButtons()) {
@@ -481,7 +490,10 @@ void dMw_c::collect_move_init(u8 i_proc) {
 }
 
 void dMw_c::collect_close_init(u8) {
-    if (mpMenuCollect->getSubWindowOpenCheck() != 1 && mpMenuCollect->getSubWindowOpenCheck() != 2)
+    // TPHD 0x02a177cc: like Save / Options, the Wolf Link amiibo result (+0x2f1 = 9) closes
+    // without the "menu out" sound (it goes straight to the save menu, state 0x2c).
+    if (mpMenuCollect->getSubWindowOpenCheck() != 1 && mpMenuCollect->getSubWindowOpenCheck() != 2
+        IF_DUSK(&& mpMenuCollect->getAmiiboNext() != 9))
     {
         if (mpMenuCollect->getSubWindowOpenCheck() == 3 ||
             mpMenuCollect->getSubWindowOpenCheck() == 4 ||
@@ -818,6 +830,15 @@ void dMw_c::collect_move_proc() {
 
 void dMw_c::collect_close_proc() {
     if (mDoGph_gInf_c::getFader()->getStatus() == 0) {
+#if TARGET_PC
+        if (mpMenuCollect->getAmiiboNext() == 9) {
+            // Wii U: menu result 9 opens the save menu in its Cave of Shadows mode (dMw state
+            // 0x2c -> save mode 6), which warps when the game was saved (0x02a0a780 -> 0x02a02028).
+            s_tphdCaveSave = true;
+            mMenuProc = SAVE_OPEN;
+            return;
+        }
+#endif
         if (mpMenuCollect->getSubWindowOpenCheck() == 1) {
             mMenuProc = SAVE_OPEN;
         } else if (mpMenuCollect->getSubWindowOpenCheck() == 2) {
@@ -958,6 +979,13 @@ void dMw_c::collect_save_move_proc() {
 void dMw_c::collect_save_close_proc() {
     if (mDoGph_gInf_c::getFader()->getStatus() == 0) {
         mpMenuSave->_move();
+#if TARGET_PC
+        if (mpMenuSave->isTphdCave()) {
+            // Cancelled (the saved case never closes: it warps from the menu).
+            mMenuProc = NO_MENU;
+            return;
+        }
+#endif
 
         if (mpMenuSave->getSaveStatus() == 3) {
             mMenuProc = COLLECT_MOVE;
@@ -1349,6 +1377,17 @@ void dMw_c::dMw_save_create() {
     mpMenuSave = JKR_NEW dMenu_save_c();
     JUT_ASSERT(2365, mpMenuSave != NULL);
 
+#if TARGET_PC
+    if (s_tphdCaveRecord) {
+        s_tphdCaveRecord = false;
+        mpMenuSave->setUseType(dMenu_save_c::TYPE_DEFAULT);
+        mpMenuSave->setTphdRecord();
+    } else if (s_tphdCaveSave) {
+        s_tphdCaveSave = false;
+        mpMenuSave->setUseType(dMenu_save_c::TYPE_DEFAULT);
+        mpMenuSave->setTphdCave();
+    } else
+#endif
     mpMenuSave->setUseType(1);
     mpMenuSave->_create();
     mpMenuSave->initialize();
@@ -1873,6 +1912,19 @@ int dMw_c::_execute() {
     }
 
     (this->*move_proc[mMenuProc])();
+#if TARGET_PC
+    // After the move proc, so SAVE_OPEN's init creates the menu before its first move.
+    if (mMenuProc == NO_MENU && prev_proc == NO_MENU && dusk::tphd::los_take_record_request()) {
+        // Wii U 0x02a17bd8 without a collection: sound 0xa8, 0x02a17378, the capture
+        // (0x02a155ac, it pauses the game: dMw draws menus only while paused) and save mode 7.
+        s_tphdCaveRecord = true;
+        DuskLog.debug("LOS record menu open");
+        Z2GetAudioMgr()->seStart(Z2SE_SY_FILE_MENU_SLIDE_IN, NULL, 0, 0, 1.0f, 1.0f, -1.0f, -1.0f, 0);
+        dMw_capture_create();
+        dComIfGp_setHeapLockFlag(1);
+        mMenuProc = SAVE_OPEN;
+    }
+#endif
     if (mMenuProc != prev_proc) {
         (this->*init_proc[mMenuProc])(prev_proc);
     }

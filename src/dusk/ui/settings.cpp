@@ -1,3 +1,4 @@
+#include "dusk/tphd/Amiibo.hpp"
 #include "settings.hpp"
 
 #include "bool_button.hpp"
@@ -558,6 +559,36 @@ SettingsWindow::SettingsWindow(bool prelaunch) : mPrelaunch(prelaunch) {
                         pane.add_rml(
                             "Set the directory that Dusk loads eligible TPHD content from."
                             "<br/><br/>Changes require a restart.");
+                    });
+                leftPane.register_control(
+                    leftPane
+                        .add_select_button({
+                            .key = "amiibo Folder",
+                            .getValue =
+                                [] {
+                                    const std::string& path = getSettings().backend.amiiboPath;
+                                    return path.empty() ? std::string("(none)") : path;
+                                },
+                        })
+                        .on_pressed([] { open_amiibo_folder_picker(); }),
+                    rightPane, [](Pane& pane) {
+                        pane.add_rml(
+                            "TPHD mode: the folder with your amiibo dumps (.bin, 540 bytes) and your "
+                            "own key_retail.bin. When the game asks for an amiibo you pick one of "
+                            "them; Wolf Link data is written back to its .bin (a .bin.bak copy of "
+                            "the original is kept).");
+                    });
+                leftPane.register_control(
+                    leftPane
+                        .add_select_button({
+                            .key = "Erase Wolf Link amiibo data",
+                            .getValue = [] { return std::string(""); },
+                        })
+                        .on_pressed([] { dusk::tphd::amiibo::open_erase_picker(); }),
+                    rightPane, [](Pane& pane) {
+                        pane.add_rml(
+                            "TPHD mode: pick a Wolf Link dump of the amiibo folder to erase its "
+                            "Cave of Shadows data (hearts and floors), as a new amiibo.");
                     });
             }
 #endif

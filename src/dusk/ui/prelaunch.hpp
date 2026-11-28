@@ -74,6 +74,7 @@ void ensure_initialized() noexcept;
 void refresh_configured_disc_state() noexcept;
 void open_iso_picker() noexcept;
 void open_folder_picker() noexcept;
+void open_amiibo_folder_picker() noexcept;
 bool is_restart_pending() noexcept;
 void try_push_verification_modal(Document& host);
 void try_push_language_unavailable_modal(Document& host);

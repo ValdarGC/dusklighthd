@@ -192,6 +192,7 @@ set(DOLZEL_FILES
         src/d/d_menu_save.cpp
         src/d/d_menu_skill.cpp
         src/d/d_menu_stamp.cpp
+        src/d/d_amiibo.cpp
         src/d/d_menu_window_HIO.cpp
         src/d/d_menu_window.cpp
         src/d/d_meter_HIO.cpp
@@ -1696,6 +1697,12 @@ set(DUSK_FILES
         src/dusk/tphd/HdAssetLayer.cpp
         src/dusk/tphd/HdTextureExport.hpp
         src/dusk/tphd/HdTextureExport.cpp
+        src/dusk/tphd/HdUi.hpp
+        src/dusk/tphd/HdUi.cpp
         src/dusk/tphd/LosTable.hpp
         src/dusk/tphd/LosTable.cpp
+        src/dusk/tphd/AmiiboCrypto.hpp
+        src/dusk/tphd/AmiiboCrypto.cpp
+        src/dusk/tphd/Amiibo.hpp
+        src/dusk/tphd/Amiibo.cpp
 )

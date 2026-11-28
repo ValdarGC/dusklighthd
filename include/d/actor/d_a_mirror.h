@@ -16,7 +16,7 @@ public:
     virtual ~dMirror_packet_c();
     cXyz& getViewScale() { return mViewScale; }
     TGXTexObj& getTexObj() { return mTexObj; }
-    cXyz* getQuad() { return mQuad; }
+    cXyz* getQuad() { return DUSK_IF_ELSE(mQuadHd, mQuad); }
 
 #if TARGET_PC
     // TP HD reflects across N floor quads (F_SP117 room 2 uses 6); GC uses 1.
@@ -26,16 +26,20 @@ public:
     /* 0x010 */ TGXTexObj mTexObj;
     /* 0x030 */ u8 mModelCount;
     /* 0x034 */ J3DModel* mModels[0x40];
-    /* 0x134 */ cXyz mQuad[DUSK_IF_ELSE(MAX_QUADS*4, 4)];
+    /* 0x134 */ cXyz mQuad[4];
     /* 0x164 */ cXyz mMinVal;
     /* 0x170 */ cXyz mMaxVal;
     /* 0x17C */ cXyz mViewScale;
 #if TARGET_PC
     bool mbReset = false;
     bool mbHadEntry = false;
-    cXyz mQuadBoxMin[MAX_QUADS];  
-    cXyz mQuadBoxMax[MAX_QUADS];
-    int mQuadCount = 1;         
+    // TP HD quads: static (one mirror at a time, daMirror_c::m_myObj) so the packet keeps the
+    // layout of the other builds (daMirror_c embeds it; code mods use the offsets). mQuad keeps
+    // the first quad.
+    static cXyz mQuadHd[MAX_QUADS * 4];
+    static cXyz mQuadBoxMin[MAX_QUADS];
+    static cXyz mQuadBoxMax[MAX_QUADS];
+    static int mQuadCount;
 #endif
 };
 

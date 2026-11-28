@@ -693,7 +693,7 @@ struct jmessage_string_tRenderingProcessor : public JMessage::TRenderingProcesso
     virtual void do_character(int iCharacter);
     virtual bool do_tag(u32 uTag, void const* pData, u32 uSize);
 
-    char* getString() { return field_0x54; }
+    char* getString() { return DUSK_IF_ELSE(tphdString().buf, field_0x54); }
 
     /* 0x038 */ jmessage_string_tReference* mpReference;
     /* 0x03C */ f32 field_0x3c;
@@ -702,14 +702,7 @@ struct jmessage_string_tRenderingProcessor : public JMessage::TRenderingProcesso
     /* 0x048 */ f32 field_0x48;
     /* 0x04C */ f32 field_0x4c;
     /* 0x050 */ f32 field_0x50;
-#if TARGET_PC
-    // The Wii U item explanations (e.g. Msguk water bombs) carry ~20 colour tags, 26 bytes each
-    // once rendered: 0x210 bytes truncated them ("Message Alloc Byte Over"). The output is still
-    // limited to the target pane buffer (do_strcat).
-    char field_0x54[0x800];
-#else
     /* 0x054 */ char field_0x54[D_MSG_CLASS_CHAR_CNT_MAX];
-#endif
     /* 0x254 */ char field_0x254[D_MSG_CLASS_CHAR_CNT_MAX];
     /* 0x454 */ char field_0x454[0x486 - 0x454];
     /* 0x486 */ char field_0x486[0x20]; // Unknown length
@@ -718,6 +711,16 @@ struct jmessage_string_tRenderingProcessor : public JMessage::TRenderingProcesso
     /* 0x550 */ s16 field_0x550;
     /* 0x552 */ s16 field_0x552;
     /* 0x554 */ u8 field_0x554;
+#if TARGET_PC
+    // Used instead of field_0x54: the Wii U item explanations (e.g. Msguk water bombs) carry ~20
+    // colour tags, 26 bytes each once rendered, and 0x200 bytes truncated them ("Message Alloc
+    // Byte Over"). Kept outside the object (per instance) so the struct keeps the size and layout
+    // of the other builds (code mods use them).
+    struct TphdString {
+        char buf[0x800];
+    };
+    TphdString& tphdString();
+#endif
 };
 
 #define MSGTAG_GROUP(g) (g << 16)

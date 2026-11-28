@@ -1,3 +1,4 @@
+#include <cstring>
 #include <memory>
 
 #include <borealis/log.hpp>
@@ -5,6 +6,30 @@
 #include "os_report.h"
 
 static constexpr borealis::Log Log{"dusk::osReport"};
+
+#if _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+// Call stack of a panic (module + RVA per frame, same format as the crash report).
+static void logPanicBacktrace() {
+    void* frames[32];
+    const USHORT n = CaptureStackBackTrace(1, 32, frames, nullptr);
+    for (USHORT i = 0; i < n; ++i) {
+        HMODULE mod = nullptr;
+        char name[MAX_PATH] = "?";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               static_cast<LPCSTR>(frames[i]), &mod)) {
+            GetModuleFileNameA(mod, name, MAX_PATH);
+        }
+        const char* base = strrchr(name, '\\');
+        Log.error("panic #{:02} rva=0x{:x} {}", i,
+                  reinterpret_cast<uintptr_t>(frames[i]) - reinterpret_cast<uintptr_t>(mod),
+                  base != nullptr ? base + 1 : name);
+    }
+}
+#endif
 
 bool dusk::OSReportReallyForceEnable = false;
 
@@ -80,6 +105,10 @@ void OSPanic(const char* file, int line, const char* fmt, ...) {
     const auto str = FormatToString(fmt, args);
     va_end(args);
 
+#if _WIN32
+    Log.error("[{}:{}] {}", file, line, str);
+    logPanicBacktrace();
+#endif
     Log.fatal("[{}:{}] {}", file, line, str);
 }
 

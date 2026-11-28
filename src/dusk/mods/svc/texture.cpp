@@ -1,4 +1,10 @@
+#if DUSK_TPHD
+#include "dusk/tphd/HdAssetLayer.hpp"
+#include "dusk/tphd/HdTextureExport.hpp"
+#include "dusk/tphd/HdUi.hpp"
+#endif
 #include "registry.hpp"
+#include "dusk/texture_replacements.hpp"
 
 #include <borealis/log.hpp>
 #include "dusk/mods/loader/loader.hpp"
@@ -82,15 +88,16 @@ uint64_t s_nextTextureHandle = 1;
 
 // Position in m_mods (dependency-sorted load order) + 1; later-loaded mods win. The user
 // texture_replacements directory uses kUserTextureReplacementPriority, below any mod.
+// Even: texture_replacements/<mod> folders use the odd value above (folder_priority).
 int32_t compute_mod_priority(const LoadedMod& mod) {
     int32_t index = 0;
     for (const auto& other : ModLoader::instance().mods()) {
         ++index;
         if (&other == &mod) {
-            return index;
+            return index * 2;
         }
     }
-    return index + 1;
+    return (index + 1) * 2;
 }
 
 bool is_sidecar_mip(std::string_view stem) {
@@ -153,8 +160,28 @@ void register_static_textures(LoadedMod& mod, ModTextureRecord& record) {
     std::ranges::sort(candidates);
 
     std::vector<aurora::texture::ReplacementKey> seenKeys;
+#if DUSK_TPHD
+    size_t tphdCount = 0;
+#endif
     for (const auto& path : candidates) {
-        const auto parsed = aurora::texture::parse_replacement_filename(final_path_component(path));
+        const auto filename = final_path_component(path);
+#if DUSK_TPHD
+        if (const auto hdHash = dusk::tphd::parse_hd_texture_filename(filename); hdHash.has_value()) {
+            auto keepalive = std::make_shared<TextureKeepalive>(mod.bundle, path);
+            dusk::tphd::register_mod_hd_texture(
+                &mod, *hdHash,
+                dusk::tphd::ModHdTexture{
+                    .path = path,
+                    .source = {.read = texture_read_cb, .userData = keepalive.get()},
+                    .keepalive = keepalive,
+                    .priority = record.appliedPriority,
+                });
+            record.staticKeepalives.push_back(std::move(keepalive));
+            ++tphdCount;
+            continue;
+        }
+#endif
+        const auto parsed = aurora::texture::parse_replacement_filename(filename);
         if (!parsed.has_value()) {
             Log.warn(
                 "[{}] '{}' does not follow the texture replacement naming convention; skipped.",
@@ -190,9 +217,17 @@ void register_static_textures(LoadedMod& mod, ModTextureRecord& record) {
 
     record.staticRegistered = true;
     if (!record.staticGroup.registrations.empty()) {
+#if DUSK_TPHD
+        dusk::tphd::hd_ui_note_textures(mod.metadata.id);
+#endif
         Log.info("[{}] registered {} texture replacement(s).", mod.metadata.id,
             record.staticGroup.registrations.size());
     }
+#if DUSK_TPHD
+    if (tphdCount != 0) {
+        Log.info("[{}] registered {} TPHD texture replacement(s).", mod.metadata.id, tphdCount);
+    }
+#endif
 }
 
 void register_runtime_entry(RuntimeTextureEntry& entry, int32_t priority) {
@@ -232,6 +267,9 @@ void textures_sync_replacements() {
         if (item.first->active) {
             return false;
         }
+#if DUSK_TPHD
+        dusk::tphd::clear_mod_hd_textures(item.first);
+#endif
         unregister_record(item.second);
         return true;
     });
@@ -247,6 +285,9 @@ void textures_sync_replacements() {
         if (record.staticRegistered) {
             // A reload re-sorted m_mods and changed this mod's priority: re-register everything
             // at the new priority. Cheap, since file-backed entries decode lazily.
+#if DUSK_TPHD
+            dusk::tphd::clear_mod_hd_textures(&mod);
+#endif
             aurora::texture::unregister_replacements(record.staticGroup);
             record.staticGroup.registrations.clear();
             record.staticKeepalives.clear();
@@ -261,10 +302,27 @@ void textures_sync_replacements() {
             register_static_textures(mod, record);
         }
     }
+    // texture_replacements/<mod> folders follow their mod (enabled / disabled, priority).
+    std::string activeSet;
+    for (auto& mod : ModLoader::instance().active_mods()) {
+        activeSet += mod.metadata.id;
+        activeSet += fmt::format("={};", compute_mod_priority(mod));
+    }
+    static std::string s_lastActiveSet = "";  // first sync always reloads
+    if (activeSet != s_lastActiveSet) {
+        s_lastActiveSet = activeSet;
+        dusk::texture_replacements::reload();
+    }
+#if DUSK_TPHD
+    dusk::tphd::recheck_gc_texture_overrides();
+#endif
 }
 
 uint64_t texture_register_raw(
     LoadedMod& mod, const aurora::texture::ReplacementKey& key, TextureRawData data) {
+#if DUSK_TPHD
+    dusk::tphd::hd_ui_note_textures(mod.metadata.id);
+#endif
     auto& record = s_modTextures[&mod];
     if (record.appliedPriority == 0) {
         record.appliedPriority = compute_mod_priority(mod);
@@ -287,10 +345,16 @@ uint64_t texture_register_raw(
         record.runtime.pop_back();
         return 0;
     }
+#if DUSK_TPHD
+    dusk::tphd::recheck_gc_texture_overrides();
+#endif
     return entry.handle;
 }
 
 uint64_t texture_register_file(LoadedMod& mod, std::string bundlePath) {
+#if DUSK_TPHD
+    dusk::tphd::hd_ui_note_textures(mod.metadata.id);
+#endif
     auto& record = s_modTextures[&mod];
     if (record.appliedPriority == 0) {
         record.appliedPriority = compute_mod_priority(mod);
@@ -305,6 +369,9 @@ uint64_t texture_register_file(LoadedMod& mod, std::string bundlePath) {
         record.runtime.pop_back();
         return 0;
     }
+#if DUSK_TPHD
+    dusk::tphd::recheck_gc_texture_overrides();
+#endif
     return entry.handle;
 }
 
@@ -321,16 +388,25 @@ bool texture_unregister(LoadedMod& mod, uint64_t handle) {
     }
     aurora::texture::unregister_replacement(entry->registration);
     runtime.erase(entry);
+#if DUSK_TPHD
+    dusk::tphd::recheck_gc_texture_overrides();
+#endif
     return true;
 }
 
 void textures_remove_mod(LoadedMod& mod) {
+#if DUSK_TPHD
+    dusk::tphd::clear_mod_hd_textures(&mod);
+#endif
     const auto it = s_modTextures.find(&mod);
     if (it == s_modTextures.end()) {
         return;
     }
     unregister_record(it->second);
     s_modTextures.erase(it);
+#if DUSK_TPHD
+    dusk::tphd::recheck_gc_texture_overrides();
+#endif
 }
 
 std::optional<aurora::texture::ReplacementKey> translate_key(const TextureKey* key) {
@@ -462,3 +538,29 @@ constinit const ServiceModule g_textureModule{
 };
 
 }  // namespace dusk::mods::svc
+
+namespace dusk::texture_replacements {
+
+std::optional<int32_t> folder_priority(std::string_view topFolder) {
+    if (topFolder.empty()) {
+        return kUserTextureReplacementPriority;
+    }
+    auto lower = [](std::string_view v) {
+        std::string out(v);
+        std::ranges::transform(out, out.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        return out;
+    };
+    const std::string folder = lower(topFolder);
+    for (const auto& mod : dusk::mods::ModLoader::instance().mods()) {
+        if (folder != lower(mod.metadata.id) && folder != lower(mod.metadata.name)) {
+            continue;
+        }
+        if (!mod.active) {
+            return std::nullopt;
+        }
+        return dusk::mods::svc::compute_mod_priority(mod) + 1;
+    }
+    return kUserTextureReplacementPriority;
+}
+
+}  // namespace dusk::texture_replacements
