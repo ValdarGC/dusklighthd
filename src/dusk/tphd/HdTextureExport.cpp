@@ -1,9 +1,4 @@
 #include "HdTextureExport.hpp"
-#include <optional>
-#include <memory>
-#include <aurora/texture.hpp>
-#include "dusk/mod_loader.hpp"
-#include "dusk/mods/loader/loader.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -365,101 +360,6 @@ std::optional<std::filesystem::path> job_folder(const std::filesystem::path& rel
     return folder / stemStr;
 }
 
-// Exporting for a mod: only the Wii U textures of what the mod changes. Its tphd_* textures (by
-// HD hash), its tex1_* textures (by the hash of the GC texture the HD one replaces, read from the
-// GC disc), and the files / archives its overlays replace.
-struct ModExportFilter {
-    std::unordered_set<u64> hdHashes;
-    std::vector<aurora::texture::TextureSourceKey> gcKeys;
-    std::unordered_set<std::string> files;  // "<arc>|<dir>/<name>"
-    std::unordered_set<std::string> arcs;   // "<arc>"
-};
-
-// "<category>/<arc>" of a res path: the archive name, with the Wii U "R" of LayoutRevo archives
-// dropped so GC and Wii U layout archives match.
-std::string filter_arc(std::string category, std::string arc) {
-    category = lower(category);
-    arc = lower(arc);
-    if (category.starts_with("layout") && arc.ends_with('r')) {
-        arc.pop_back();
-    }
-    return arc;
-}
-
-std::vector<std::string> split_path(std::string_view p) {
-    std::vector<std::string> parts;
-    size_t start = 0;
-    while (start <= p.size()) {
-        const size_t slash = p.find('/', start);
-        const size_t end = slash == std::string_view::npos ? p.size() : slash;
-        if (end > start) {
-            parts.emplace_back(p.substr(start, end - start));
-        }
-        if (slash == std::string_view::npos) break;
-        start = slash + 1;
-    }
-    return parts;
-}
-
-std::shared_ptr<const ModExportFilter> build_mod_filter(const std::string& modId) {
-    auto filter = std::make_shared<ModExportFilter>();
-    for (auto& mod : mods::ModLoader::instance().mods()) {
-        if (mod.metadata.id != modId || mod.bundle == nullptr) {
-            continue;
-        }
-        for (const auto& file : mod.bundle->getFileNames()) {
-            const auto parts = split_path(file);
-            if (parts.empty()) continue;
-            const std::string name = parts.back();
-            if (const auto hd = parse_hd_texture_filename(name)) {
-                filter->hdHashes.insert(*hd);
-                continue;
-            }
-            if (const auto key = aurora::texture::parse_replacement_filename(name)) {
-                filter->gcKeys.push_back(*key);
-                continue;
-            }
-            // overlay/res/<category>/<arc>.arc or overlay/res/<category>/<arc>/.../<dir>/<name>
-            if (parts.size() >= 4 && lower(parts[0]) == "overlay" && lower(parts[1]) == "res") {
-                if (parts.size() == 4 && lower(name).ends_with(".arc")) {
-                    filter->arcs.insert(filter_arc(parts[2], name.substr(0, name.size() - 4)));
-                } else if (parts.size() >= 6) {
-                    filter->files.insert(filter_arc(parts[2], parts[3]) + "|" +
-                                         lower(parts[parts.size() - 2] + "/" + name));
-                }
-            }
-        }
-    }
-    HdExportLog.info("Texture export for {}: {} tphd, {} GC texture(s), {} file(s), {} archive(s)", modId,
-                     filter->hdHashes.size(), filter->gcKeys.size(), filter->files.size(), filter->arcs.size());
-    return filter;
-}
-
-bool gc_key_matches(const ModExportFilter& f, const GcTextureKey& k) {
-    for (const auto& key : f.gcKeys) {
-        if (key.width == k.width && key.height == k.height && key.format == k.format &&
-            (key.textureHash == aurora::texture::kWildcardTextureHash || key.textureHash == k.hash))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-// GC disc archive of a Wii U texture pack ("res/Object/Kmdl.pack.gz" -> "/res/Object/Kmdl.arc";
-// "res/LayoutRevo/clctresR.pack.gz" -> "/res/Layout/clctres.arc").
-std::string gc_arc_of_pack(const std::string& label) {
-    std::string path = "/" + label;
-    if (path.ends_with(".pack.gz")) path.resize(path.size() - 8);
-    const std::string revo = "/res/LayoutRevo/";
-    if (path.starts_with(revo)) {
-        std::string stem = path.substr(revo.size());
-        if (!stem.empty() && (stem.back() == 'R' || stem.back() == 'r')) stem.pop_back();
-        path = "/res/Layout/" + stem;
-    }
-    return path + ".arc";
-}
-
 std::vector<ExportJob> collect_jobs(const std::filesystem::path& content, const HdTextureExportOptions& o) {
     std::vector<ExportJob> jobs;
     std::error_code ec;
@@ -515,8 +415,7 @@ const char* format_name(u8 gxFormat) {
     }
 }
 
-void export_thread(std::filesystem::path content, std::filesystem::path root, HdTextureExportOptions o,
-                   std::shared_ptr<const ModExportFilter> modFilter) {
+void export_thread(std::filesystem::path content, std::filesystem::path root, HdTextureExportOptions o) {
     const auto setError = [](std::string error) {
         std::lock_guard lk{s_exportMutex};
         s_progress.error = std::move(error);
@@ -571,10 +470,6 @@ void export_thread(std::filesystem::path content, std::filesystem::path root, Hd
 
         const auto folder = root / job.folder;
         const std::string folderStr = borealis::io::fs_path_to_string(job.folder);
-        // Exporting for a mod: the GC textures of this pack's archive (only when the mod has tex1_*
-        // textures) to match them against the mod.
-        std::optional<std::unordered_map<std::string, std::vector<GcTextureKey>>> gcKeys;
-        const std::vector<std::string> labelParts = split_path(job.label);
         std::string index;
         bool madeFolder = false;
         for (const auto& [entryName, bytes] : gtxs) {
@@ -583,29 +478,6 @@ void export_thread(std::filesystem::path content, std::filesystem::path root, Hd
                 const auto& s = surfaces[i];
                 if (s.baseData.empty()) {
                     continue;
-                }
-                if (modFilter != nullptr) {
-                    bool keep = modFilter->hdHashes.contains(surface_hash(s));
-                    // tex/<category>/<arc>/.../<dir>/<name>.gtx
-                    auto parts = split_path(entryName);
-                    if (!keep && parts.size() >= 4) {
-                        std::string fileName = parts.back();
-                        if (lower(fileName).ends_with(".gtx")) fileName.resize(fileName.size() - 4);
-                        const std::string arc = filter_arc(parts[1], parts[2]);
-                        const std::string file = lower(parts[parts.size() - 2] + "/" + fileName);
-                        keep = modFilter->arcs.contains(arc) || modFilter->files.contains(arc + "|" + file);
-                        if (!keep && !modFilter->gcKeys.empty() && !job.particle) {
-                            if (!gcKeys) {
-                                gcKeys = gc_archive_texture_keys(gc_arc_of_pack(job.label));
-                            }
-                            if (const auto it = gcKeys->find(file); it != gcKeys->end() && i < it->second.size()) {
-                                keep = gc_key_matches(*modFilter, it->second[i]);
-                            }
-                        }
-                    }
-                    if (!keep) {
-                        continue;
-                    }
                 }
                 const std::string name = hd_texture_name(s);
                 const u64 hash = surface_hash(s);
@@ -735,14 +607,7 @@ void reload_user_hd_textures() {
             if (!hash) {
                 continue;
             }
-            // texture_replacements/<mod>: only with that mod active, over its own textures.
-            const auto rel = it->path().lexically_relative(root);
-            const std::string top =
-                std::distance(rel.begin(), rel.end()) > 1 ? borealis::io::fs_path_to_string(*rel.begin()) : std::string{};
-            const auto priority = texture_replacements::folder_priority(top);
-            if (!priority) {
-                continue;
-            }
+            const std::optional<int32_t> priority = texture_replacements::kUserTextureReplacementPriority;
             // Highest priority wins; DDS over PNG at the same priority.
             auto [entry, inserted] = found.try_emplace(*hash, UserHdTexture{it->path(), *priority});
             if (!inserted && (*priority > entry->second.priority ||
@@ -862,17 +727,7 @@ std::optional<std::filesystem::path> mod_hd_texture_file(const ModHdTexture& tex
     return file;
 }
 
-std::string s_exportMod;  // empty: the base game
-
-void set_hd_texture_export_mod(std::string_view modId) { s_exportMod = std::string(modId); }
-
-const std::string& hd_texture_export_mod() { return s_exportMod; }
-
-// texture_dumps/tphd for the base game, texture_dumps/<mod id> for a mod. Edited files are loaded
-// from texture_replacements/<mod id> (only while that mod is active, folder_priority).
-std::filesystem::path hd_texture_export_root() {
-    return ConfigPath / "texture_dumps" / (s_exportMod.empty() ? std::string("tphd") : s_exportMod);
-}
+std::filesystem::path hd_texture_export_root() { return ConfigPath / "texture_dumps" / "tphd"; }
 
 void start_hd_texture_export(const HdTextureExportOptions& options) {
     std::lock_guard lk{s_exportMutex};
@@ -894,8 +749,7 @@ void start_hd_texture_export(const HdTextureExportOptions& options) {
     std::filesystem::create_directories(root, ec);
     s_cancel = false;
     s_progress.running = true;
-    auto modFilter = s_exportMod.empty() ? nullptr : build_mod_filter(s_exportMod);
-    s_thread = std::thread(export_thread, std::move(content), root, options, std::move(modFilter));
+    s_thread = std::thread(export_thread, std::move(content), root, options);
 }
 
 void cancel_hd_texture_export() { s_cancel = true; }

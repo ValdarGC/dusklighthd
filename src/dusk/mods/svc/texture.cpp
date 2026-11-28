@@ -4,7 +4,6 @@
 #include "dusk/tphd/HdUi.hpp"
 #endif
 #include "registry.hpp"
-#include "dusk/texture_replacements.hpp"
 
 #include <borealis/log.hpp>
 #include "dusk/mods/loader/loader.hpp"
@@ -88,16 +87,15 @@ uint64_t s_nextTextureHandle = 1;
 
 // Position in m_mods (dependency-sorted load order) + 1; later-loaded mods win. The user
 // texture_replacements directory uses kUserTextureReplacementPriority, below any mod.
-// Even: texture_replacements/<mod> folders use the odd value above (folder_priority).
 int32_t compute_mod_priority(const LoadedMod& mod) {
     int32_t index = 0;
     for (const auto& other : ModLoader::instance().mods()) {
         ++index;
         if (&other == &mod) {
-            return index * 2;
+            return index;
         }
     }
-    return (index + 1) * 2;
+    return index + 1;
 }
 
 bool is_sidecar_mip(std::string_view stem) {
@@ -301,17 +299,6 @@ void textures_sync_replacements() {
             record.appliedPriority = priority;
             register_static_textures(mod, record);
         }
-    }
-    // texture_replacements/<mod> folders follow their mod (enabled / disabled, priority).
-    std::string activeSet;
-    for (auto& mod : ModLoader::instance().active_mods()) {
-        activeSet += mod.metadata.id;
-        activeSet += fmt::format("={};", compute_mod_priority(mod));
-    }
-    static std::string s_lastActiveSet = "";  // first sync always reloads
-    if (activeSet != s_lastActiveSet) {
-        s_lastActiveSet = activeSet;
-        dusk::texture_replacements::reload();
     }
 #if DUSK_TPHD
     dusk::tphd::recheck_gc_texture_overrides();
@@ -539,28 +526,3 @@ constinit const ServiceModule g_textureModule{
 
 }  // namespace dusk::mods::svc
 
-namespace dusk::texture_replacements {
-
-std::optional<int32_t> folder_priority(std::string_view topFolder) {
-    if (topFolder.empty()) {
-        return kUserTextureReplacementPriority;
-    }
-    auto lower = [](std::string_view v) {
-        std::string out(v);
-        std::ranges::transform(out, out.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-        return out;
-    };
-    const std::string folder = lower(topFolder);
-    for (const auto& mod : dusk::mods::ModLoader::instance().mods()) {
-        if (folder != lower(mod.metadata.id) && folder != lower(mod.metadata.name)) {
-            continue;
-        }
-        if (!mod.active) {
-            return std::nullopt;
-        }
-        return dusk::mods::svc::compute_mod_priority(mod) + 1;
-    }
-    return kUserTextureReplacementPriority;
-}
-
-}  // namespace dusk::texture_replacements

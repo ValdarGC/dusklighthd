@@ -1,7 +1,6 @@
 #include "ImGuiMenuTools.hpp"
 
 #include "dusk/data.hpp"
-#include "dusk/mod_loader.hpp"
 #include "dusk/texture_replacements.hpp"
 #include "dusk/tphd/HdTextureExport.hpp"
 
@@ -35,34 +34,6 @@ void ImGuiMenuTools::ShowTphdTextures() {
 
     const auto progress = tphd::hd_texture_export_progress();
 
-    // Export for the base game or for an installed mod (its texture_replacements folder).
-    ImGui::BeginDisabled(progress.running);
-    std::string current = "Base game";
-    for (const auto& mod : mods::ModLoader::instance().mods()) {
-        if (mod.metadata.id == tphd::hd_texture_export_mod()) {
-            current = mod.metadata.name.empty() ? mod.metadata.id : mod.metadata.name;
-        }
-    }
-    ImGui::SetNextItemWidth(260.0f);
-    if (ImGui::BeginCombo("Export for", current.c_str())) {
-        if (ImGui::Selectable("Base game", tphd::hd_texture_export_mod().empty())) {
-            tphd::set_hd_texture_export_mod("");
-        }
-        for (const auto& mod : mods::ModLoader::instance().mods()) {
-            const std::string label =
-                fmt::format("{}##{}", mod.metadata.name.empty() ? mod.metadata.id : mod.metadata.name, mod.metadata.id);
-            if (ImGui::Selectable(label.c_str(), tphd::hd_texture_export_mod() == mod.metadata.id)) {
-                tphd::set_hd_texture_export_mod(mod.metadata.id);
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::EndDisabled();
-    if (!tphd::hd_texture_export_mod().empty()) {
-        ImGui::TextWrapped("Copy the files you edit to texture_replacements/%s: they replace the HD "
-                           "textures while that mod is active.",
-                           tphd::hd_texture_export_mod().c_str());
-    }
     const auto root = tphd::hd_texture_export_root();
     ImGui::TextWrapped("Exports the Wii U textures to:");
     ImGui::TextWrapped("%s", borealis::io::fs_path_to_string(root).c_str());
@@ -141,11 +112,9 @@ void ImGuiMenuTools::ShowTphdTextures() {
     }
 
     ImGui::Separator();
-    ImGui::TextWrapped("Texture packs: copy edited tphd_*.dds / .png files into texture_replacements "
-                       "in the data folder. They replace the HD texture with the same hash and are loaded "
-                       "when the area is entered again. A subfolder named after a mod (its id or name) "
-                       "only applies while that mod is active, over that mod's own textures; other "
-                       "subfolders always apply.");
+    ImGui::TextWrapped("Texture packs: copy edited tphd_*.dds / .png files (any subfolder) into "
+                       "texture_replacements in the data folder. They replace the HD texture with the "
+                       "same hash and are loaded when the area is entered again.");
     if (ImGui::Button("Reload texture packs")) {
         texture_replacements::reload();
     }

@@ -1263,9 +1263,6 @@ layouts instead:
 - hook the TPHD members of the screen (`hd*`, `tphd*`, `*Revo*`, e.g. `dMenu_Ring_c::hdDraw`,
   `dMeterButton_c::screenInitButtonRevo`): a mod that does keeps that screen on the Wii U layout;
 - or call `set_ui_aware(ctx, true)` to keep every screen on the Wii U layout;
-- user texture packs in `<data folder>/texture_replacements/<mod id or name>/` (GC `tex1_*` and
-  TPHD `tphd_*` files) only apply while that mod is active, over the mod's own textures; packs in
-  other folders always apply, below every mod;
 - replace Wii U files with overlays at their Wii U paths (`res/LayoutRevo/*.arc`, single files
   inside them), and their textures with `tphd_*` textures (see the texture section).
 

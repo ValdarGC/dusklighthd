@@ -2419,54 +2419,5 @@ void recheck_gc_texture_overrides() {
     }
 }
 
-std::unordered_map<std::string, std::vector<GcTextureKey>> gc_archive_texture_keys(const std::string& dvdPath) {
-    std::unordered_map<std::string, std::vector<GcTextureKey>> out;
-    auto arc = read_gc_base_file(dvdPath);
-    if (!arc || arc->size() < 0x40 || std::memcmp(arc->data(), "RARC", 4) != 0) {
-        return out;
-    }
-    const auto keyOf = [](const u8* hdr, const u8* hdrBase, std::span<const u8> file) -> std::optional<GcTextureKey> {
-        const u8 fmt = hdr[0];
-        const u16 w = hybrid::be16(hdr + 2);
-        const u16 h = hybrid::be16(hdr + 4);
-        const s32 off = s32(hybrid::be32(hdr + 0x1C));
-        const u32 size = gx_base_level_size(fmt, w, h);
-        const u8* pixels = hdrBase + off;
-        if (size == 0 || off == 0 || pixels < file.data() || pixels + size > file.data() + file.size()) {
-            return std::nullopt;
-        }
-        return GcTextureKey{XXH64(pixels, size, 0), w, h, fmt};
-    };
-    for (auto& [path, bytes] : hybrid::rarc_files(*arc)) {
-        // "dir/name", as the Wii U texture packs name the files (tex/<...>/<dir>/<name>.gtx)
-        std::string key = path;
-        if (const size_t a = key.rfind('/'); a != std::string::npos && a > 0) {
-            if (const size_t b = key.rfind('/', a - 1); b != std::string::npos) {
-                key = key.substr(b + 1);
-            }
-        }
-        std::span<const u8> file(bytes);
-        std::vector<GcTextureKey> keys;
-        if (endsWithSuffixCI(path, ".bti") && file.size() >= 0x20) {
-            if (auto k = keyOf(file.data(), file.data(), file)) keys.push_back(*k);
-        } else if (endsWithSuffixCI(path, ".bmd") || endsWithSuffixCI(path, ".bdl")) {
-            const auto [pos, size] = hybrid::tex1_block(file);
-            if (size != 0) {
-                const u16 count = hybrid::be16(file.data() + pos + 8);
-                const size_t hdrs = pos + hybrid::be32(file.data() + pos + 0x0C);
-                for (u16 t = 0; t < count && hdrs + size_t(t + 1) * 0x20 <= file.size(); ++t) {
-                    const u8* hdr = file.data() + hdrs + size_t(t) * 0x20;
-                    auto k = keyOf(hdr, hdr, file);
-                    keys.push_back(k.value_or(GcTextureKey{}));
-                }
-            }
-        }
-        if (!keys.empty()) {
-            out.emplace(std::move(key), std::move(keys));
-        }
-    }
-    return out;
-}
-
 }
 
