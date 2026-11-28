@@ -760,6 +760,11 @@ public:
         bool mTphdBackToTitle = false;
         class dAmiiboSession_c* mpTphdAmiibo = NULL;
         class dAmiiboLogo_c* mpTphdAmiiboLogo = NULL;  // Wii U 0x02936008 session logo
+        // Wii U warning popup (zelda_file_select_popup.blo, RPX 0x0293b4d8): its Nm_02 root alpha
+        // (+0x194) and the fade rate of it and of the black veil under it.
+        J2DScreen* mpTphdPopupScr = NULL;
+        CPaneMgrAlpha* mpTphdPopupNm = NULL;
+        u8 mTphdPopupFade = 0;  // 1: fading in, 2: fading out (Nm_02 alphaAnime 10 frames, type 1)
     };
     TphdExtra& tphdExtra() const;
     bool isTphdBackToTitle() const { return tphdExtra().mTphdBackToTitle; }

@@ -7,6 +7,7 @@
 #include "dusk/tphd/HdUi.hpp"
 
 #include "JSystem/J2DGraph/J2DAnmLoader.h"
+#include "JSystem/J2DGraph/J2DOrthoGraph.h"
 #include "JSystem/J2DGraph/J2DTextBox.h"
 #include "JSystem/J3DGraphAnimator/J3DMaterialAnm.h"
 #include "JSystem/J3DGraphBase/J3DMaterial.h"
@@ -61,6 +62,24 @@ struct dDlst_FileSelTphdIcon_c : public dDlst_base_c {
     }
 };
 dDlst_FileSelTphdIcon_c s_tphdIconDlst;
+// TPHD warning popup (RPX 0x0293c8c4 draws it after the details: +0x80 black veil with alpha
+// 150 x the Nm_02 rate (+0x7c), then the popup screen +0x6c).
+struct dDlst_FileSelTphdPopup_c : public dDlst_base_c {
+    J2DScreen* mpScr = NULL;
+    u8 mVeil = 0;
+    virtual void draw() {
+        J2DGrafContext* graf = dComIfGp_getCurrentGrafPort();
+        if (mVeil != 0) {
+            graf->setup2D();
+            J2DFillBox(mDoGph_gInf_c::getMinXF(), mDoGph_gInf_c::getMinYF(), mDoGph_gInf_c::getWidthF(),
+                       mDoGph_gInf_c::getHeightF(), JUtility::TColor(0, 0, 0, mVeil));
+        }
+        if (mpScr != NULL) {
+            mpScr->draw(0.0f, 0.0f, graf);
+        }
+    }
+};
+dDlst_FileSelTphdPopup_c s_tphdPopupDlst;
 // Draw list entry of the TPHD amiibo window (quick start, see tphdAmiiboMenu).
 struct dDlst_FileSelAmiibo_c : public dDlst_base_c {
     dAmiiboSession_c* mpSession = NULL;
@@ -342,6 +361,9 @@ dFile_select_c::~dFile_select_c() {
 
     mDoHIO_DELETE_CHILD(g_fsHIO.no);
 #if TARGET_PC
+    s_tphdPopupDlst.mpScr = NULL;
+    JKR_DELETE(tphdExtra().mpTphdPopupNm);
+    JKR_DELETE(tphdExtra().mpTphdPopupScr);
     tphdExtras().erase(this);
 #endif
 }
@@ -520,6 +542,17 @@ void dFile_select_c::_move() {
 
     mpFileWarning->_move();
     mpFileSelect3d->_move();
+#if TARGET_PC
+    // RPX 0x0294692c: Nm_02 of the popup (+0x194) fades with alphaAnime(10, 0 <-> 0xff, type 1).
+    if (CPaneMgrAlpha* nm = tphdExtra().mpTphdPopupNm) {
+        u8& fade = tphdExtra().mTphdPopupFade;
+        if (fade == 1 && nm->alphaAnime(10, 0, 0xff, 1)) {
+            fade = 0;
+        } else if (fade == 2 && nm->alphaAnime(10, 0xff, 0, 1)) {
+            fade = 0;
+        }
+    }
+#endif
 
 #if TARGET_PC
     tphdIconUpdate();
@@ -2769,6 +2802,10 @@ void dFile_select_c::yesNoSelectStart() {
             // slide in again.
             mSelIcon->setAlphaRate(0.0f);
             yesnoMenuMoveAnmInitSet(1149, 1139);
+            if (tphdExtra().mpTphdPopupNm != NULL) {
+                tphdExtra().mpTphdPopupNm->alphaAnimeStart(0);
+                tphdExtra().mTphdPopupFade = 1;
+            }
             mDataSelProc = DATASELPROC_TPHD_ERASE_CONFIRM_OUT;
             return;
         }
@@ -3867,6 +3904,27 @@ void dFile_select_c::screenSet() {
     field_0x0209 = 0;
     mErrorMsgPane = fileSel.Scr->search(MULTI_CHAR('w_er_n'));
 #if TARGET_PC
+    // TPHD (RPX 0x0293b4d8): the warnings use their own screen, zelda_file_select_popup.blo with
+    // zelda_file_select_popup.bck (frames 0xb21 -> 0xb2b open it), drawn over the details; the GC
+    // w_er_n window of the main screen is never shown.
+    if (dusk::tphd::hd_ui(dusk::tphd::Ui::FileSelect)) {
+        J2DScreen* pop = JKR_NEW J2DScreen();
+        pop->setPriority("zelda_file_select_popup.blo", 0x20000, mpArchive);
+        dPaneClass_showNullPane(pop);
+        J2DAnmTransform* popBck =
+            (J2DAnmTransform*)J2DAnmLoaderDataBase::load(JKRGetNameResource("zelda_file_select_popup.bck", mpArchive));
+        popBck->searchUpdateMaterialID(pop);
+        JKR_DELETE(field_0x0090);
+        field_0x0090 = popBck;
+        tphdExtra().mpTphdPopupNm = JKR_NEW CPaneMgrAlpha(pop, MULTI_CHAR('Nm_02'), 2, NULL);
+        tphdExtra().mpTphdPopupNm->setAlphaRate(0.0f);
+        pop->setAnimation(popBck);
+        popBck->setFrame(2849.0f);  // 0x1008eb14
+        pop->animationTransform();
+        tphdExtra().mpTphdPopupScr = pop;
+        mErrorMsgPane->hide();
+        mErrorMsgPane = pop;
+    }
     if (dusk::version::isRegionJpn()) {
         fileSel.Scr->search(MULTI_CHAR('er_for0'))->hide();
         fileSel.Scr->search(MULTI_CHAR('er_for1'))->hide();
@@ -3884,6 +3942,38 @@ void dFile_select_c::screenSet() {
 
     fileSel.Scr->search(MULTI_CHAR('w_er_msE'))->hide();
 
+#if TARGET_PC
+    if (tphdExtra().mpTphdPopupScr != NULL) {
+        // RPX 0x0293b4d8: the text box is w_msg_jp (Japanese) or ms_for_2, 0x200 chars, message
+        // font. The port cross-fades two boxes (errTxtChange): ms_for_3 is placed on the first one.
+        J2DScreen* pop = tphdExtra().mpTphdPopupScr;
+        const bool jpn = dusk::version::isRegionJpn();
+        if (J2DPane* other = pop->search(jpn ? MULTI_CHAR('ms_for_2') : MULTI_CHAR('w_msg_jp'))) {
+            other->hide();
+        }
+        const u64 tags[2] = {jpn ? MULTI_CHAR('w_msg_jp') : MULTI_CHAR('ms_for_2'), MULTI_CHAR('ms_for_3')};
+        for (int i = 0; i < 2; i++) {
+            mErrorMsgTxtPane[i] = JKR_NEW CPaneMgrAlpha(pop, tags[i], 0, NULL);
+            J2DTextBox* tb = (J2DTextBox*)mErrorMsgTxtPane[i]->getPanePtr();
+            tb->setFont(fileSel.font[0]);
+            tb->setString(0x200, "");
+            mErrorMsgStringPtr[i] = tb->getStringPtr();
+            mErrorMsgTxtPane[i]->show();
+        }
+        J2DTextBox* first = (J2DTextBox*)mErrorMsgTxtPane[0]->getPanePtr();
+        J2DTextBox* second = (J2DTextBox*)mErrorMsgTxtPane[1]->getPanePtr();
+        second->setBasePosition((J2DBasePosition)first->mBasePosition);
+        second->resize(first->getWidth(), first->getHeight());
+        second->translate(first->getTranslateX(), first->getTranslateY());
+        J2DTextBox::TFontSize fontSize;
+        first->getFontSize(fontSize);
+        second->setFontSize(fontSize);
+        second->setLineSpace(first->getLineSpace());
+        second->setCharSpace(first->getCharSpace());
+        second->setHBinding(first->getHBinding());
+        second->setVBinding(first->getVBinding());
+    } else
+#endif
     for (int i = 0; i < 2; i++) {
         mErrorMsgTxtPane[i] = JKR_NEW CPaneMgrAlpha(fileSel.Scr, DUSK_IF_ELSE(dusk::version::isRegionJpn() ? l_tagName20_jpn[i] : l_tagName20[i], l_tagName20[i]), 0, NULL);
         ((J2DTextBox*)mErrorMsgTxtPane[i]->getPanePtr())->setFont(fileSel.font[0]);
@@ -4665,7 +4755,7 @@ void dFile_select_c::fileSelectRevo() {
     const f32 invSx = dusk::tphd::wiiuTvN43();
     const f32 minX = dusk::tphd::revoMinX();
 
-    J2DScreen* roots[3] = {fileSel.Scr, m3mSel.Scr3m, mYnSel.ScrYn};
+    J2DScreen* roots[4] = {fileSel.Scr, m3mSel.Scr3m, mYnSel.ScrYn, tphdExtra().mpTphdPopupScr};
     for (J2DScreen* scr : roots) {
         if (scr == NULL) {
             continue;
@@ -5259,6 +5349,9 @@ void dFile_select_c::presentAnims() {
     }
     for (int i = 0; i < 2; ++i) {
         mErrorMsgTxtPane[i]->presentAlphaAnime();
+        if (i == 0 && tphdExtra().mpTphdPopupNm != NULL) {
+            tphdExtra().mpTphdPopupNm->presentAlphaAnime();
+        }
         mYnSelPane_m[i]->presentAlphaAnime();
         mYnSelPane_g[i]->presentAlphaAnime();
         mYnSelPane_gr[i]->presentAlphaAnime();
@@ -5299,6 +5392,10 @@ void dFile_select_c::_draw() {
         }
 
         dComIfGd_set2DOpa(&mSelDt);
+#if TARGET_PC
+        // RPX 0x0293c8c4: Link is not drawn while the warning popup shows (+0x7c != 0).
+        if (tphdExtra().mpTphdPopupNm == NULL || tphdExtra().mpTphdPopupNm->getAlphaRate() <= 0.0f)
+#endif
         mpFileSelect3d->draw();
 
         if (mCpSel.isShow != false) {
@@ -5313,6 +5410,15 @@ void dFile_select_c::_draw() {
             mpName->draw();
         }
 
+#if TARGET_PC
+        const f32 popupRate =
+            tphdExtra().mpTphdPopupNm != NULL ? tphdExtra().mpTphdPopupNm->getAlphaRate() : 0.0f;
+        if (tphdExtra().mpTphdPopupScr != NULL && popupRate > 0.0f) {
+            s_tphdPopupDlst.mpScr = tphdExtra().mpTphdPopupScr;
+            s_tphdPopupDlst.mVeil = (u8)(150.0f * popupRate);  // DAT_1008eba8
+            dComIfGd_set2DOpa(&s_tphdPopupDlst);
+        }
+#endif
         dComIfGd_set2DOpa(&m3mSel);
         dComIfGd_set2DOpa(&mYnSel);
         #if TARGET_PC
@@ -5405,6 +5511,17 @@ void dDlst_FileSelFade_c::draw() {
 #endif
 
 void dFile_select_c::errorMoveAnmInitSet(int param_1, int param_2) {
+#if TARGET_PC
+    if (CPaneMgrAlpha* nm = tphdExtra().mpTphdPopupNm) {
+        const bool open = param_2 == 0xb2b;
+        if (open ? (tphdExtra().mTphdPopupFade != 1 && nm->getAlphaRate() < 1.0f)
+                 : (tphdExtra().mTphdPopupFade != 2 && nm->getAlphaRate() > 0.0f))
+        {
+            nm->alphaAnimeStart(0);
+            tphdExtra().mTphdPopupFade = open ? 1 : 2;
+        }
+    }
+#endif
     mErrorMsgPane->setAnimation(field_0x0090);
     field_0x0130 = param_1;
     field_0x0134 = param_2;

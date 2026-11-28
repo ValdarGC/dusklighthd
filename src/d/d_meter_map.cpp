@@ -710,7 +710,17 @@ void dMeterMap_c::draw() {
             const f32 wUnits = dusk::tphd::revoWidth();
             const f32 w = sizeX * wUnits / 1920.0f;
             const f32 h = sizeY * 448.0f / 1080.0f;
-            const f32 x = minX + (-87.375f + 100.0f + slide) * wUnits / 808.0f;
+            // The slide out ends past the window's left edge (not only the 16:9 box, which is
+            // narrower than wider windows): the shown position eases to just outside the window,
+            // and a fully hidden map is not drawn.
+            const f32 insideX = minX + (-87.375f + 100.0f) * wUnits / 808.0f;
+            const f32 hiddenX = mDoGph_gInf_c::getMinXF() - w - 1.0f;
+            const f32 outOffset = (f32)getDispPosOutSide_OffsetX();
+            const f32 t = outOffset < 0.0f ? std::clamp(slide / outOffset, 0.0f, 1.0f) : 0.0f;
+            if (t >= 1.0f) {
+                return;
+            }
+            const f32 x = insideX + (hiddenX - insideX) * t;
             const f32 y = 435.5556f - h;
             // 8-bit alpha palette (HdMapPalette.hpp): refresh it, the GC code rewrites entries.
             dusk::tphd::mapPaletteSync(mMapJ2DPicture->getTexture(0)->getTexInfo());

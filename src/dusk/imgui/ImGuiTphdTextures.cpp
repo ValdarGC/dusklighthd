@@ -1,6 +1,7 @@
 #include "ImGuiMenuTools.hpp"
 
 #include "dusk/data.hpp"
+#include "dusk/mod_loader.hpp"
 #include "dusk/texture_replacements.hpp"
 #include "dusk/tphd/HdTextureExport.hpp"
 
@@ -34,13 +35,32 @@ void ImGuiMenuTools::ShowTphdTextures() {
 
     const auto progress = tphd::hd_texture_export_progress();
 
-    static char s_name[64] = "tphd";
+    // Export for the base game or for an installed mod (its texture_replacements folder).
     ImGui::BeginDisabled(progress.running);
-    ImGui::SetNextItemWidth(220.0f);
-    if (ImGui::InputText("Mod name (export folder)", s_name, sizeof(s_name))) {
-        tphd::set_hd_texture_export_name(s_name);
+    std::string current = "Base game";
+    for (const auto& mod : mods::ModLoader::instance().mods()) {
+        if (mod.metadata.id == tphd::hd_texture_export_mod()) {
+            current = mod.metadata.name.empty() ? mod.metadata.id : mod.metadata.name;
+        }
+    }
+    ImGui::SetNextItemWidth(260.0f);
+    if (ImGui::BeginCombo("Export for", current.c_str())) {
+        if (ImGui::Selectable("Base game", tphd::hd_texture_export_mod().empty())) {
+            tphd::set_hd_texture_export_mod("");
+        }
+        for (const auto& mod : mods::ModLoader::instance().mods()) {
+            const std::string label =
+                fmt::format("{}##{}", mod.metadata.name.empty() ? mod.metadata.id : mod.metadata.name, mod.metadata.id);
+            if (ImGui::Selectable(label.c_str(), tphd::hd_texture_export_mod() == mod.metadata.id)) {
+                tphd::set_hd_texture_export_mod(mod.metadata.id);
+            }
+        }
+        ImGui::EndCombo();
     }
     ImGui::EndDisabled();
+    if (!tphd::hd_texture_export_mod().empty()) {
+        ImGui::TextWrapped("Edited files in this folder replace the HD textures while that mod is active.");
+    }
     const auto root = tphd::hd_texture_export_root();
     ImGui::TextWrapped("Exports the Wii U textures to:");
     ImGui::TextWrapped("%s", borealis::io::fs_path_to_string(root).c_str());

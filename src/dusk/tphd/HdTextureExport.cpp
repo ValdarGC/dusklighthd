@@ -702,22 +702,21 @@ std::optional<std::filesystem::path> mod_hd_texture_file(const ModHdTexture& tex
     return file;
 }
 
-std::string s_exportName = "tphd";
+std::string s_exportMod;  // empty: the base game
 
-void set_hd_texture_export_name(std::string_view name) {
-    std::string clean;
-    for (const char c : name) {
-        clean += (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' || c == ' ')
-                     ? c
-                     : '_';
+void set_hd_texture_export_mod(std::string_view modId) { s_exportMod = std::string(modId); }
+
+const std::string& hd_texture_export_mod() { return s_exportMod; }
+
+// Base game: texture_dumps/tphd. For a mod: texture_replacements/<mod id>, the folder that only
+// applies while that mod is active (texture_replacements::folder_priority), so edited files load
+// from where they were exported.
+std::filesystem::path hd_texture_export_root() {
+    if (s_exportMod.empty()) {
+        return ConfigPath / "texture_dumps" / "tphd";
     }
-    while (!clean.empty() && (clean.back() == ' ' || clean.back() == '.')) clean.pop_back();
-    s_exportName = clean.empty() ? "tphd" : clean;
+    return ConfigPath / "texture_replacements" / s_exportMod;
 }
-
-const std::string& hd_texture_export_name() { return s_exportName; }
-
-std::filesystem::path hd_texture_export_root() { return ConfigPath / "texture_dumps" / s_exportName; }
 
 void start_hd_texture_export(const HdTextureExportOptions& options) {
     std::lock_guard lk{s_exportMutex};

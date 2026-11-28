@@ -48,9 +48,10 @@ void clear_mod_hd_textures(const void* owner);
 std::optional<ModHdTexture> find_mod_hd_texture(const GtxSurface& s);
 // The file of a mod bundle texture (extracted once to the cache folder) to register it from.
 std::optional<std::filesystem::path> mod_hd_texture_file(const ModHdTexture& tex);
-// Export folder name (the mod the textures are dumped for): texture_dumps/<name>.
-void set_hd_texture_export_name(std::string_view name);
-const std::string& hd_texture_export_name();
+// Export target: the base game (empty, texture_dumps/tphd) or a mod id
+// (texture_replacements/<mod id>, loaded while that mod is active).
+void set_hd_texture_export_mod(std::string_view modId);
+const std::string& hd_texture_export_mod();
 
 struct HdTextureExportOptions {
     bool stages = true;
