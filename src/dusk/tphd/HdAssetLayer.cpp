@@ -2134,6 +2134,55 @@ void set_hd_content_path(std::filesystem::path contentPath) {
                g_contentPath.empty() ? "(disabled)" : g_contentPath.string());
 }
 
+enum class ModArcOverlay { None, Whole, Files };
+
+// How mod overlays touch an archive: replaced as a whole, or files inside it patched.
+ModArcOverlay mod_overlays_arc(std::string_view resPath) {
+    const std::string wantArc = lower_path("/" + std::string(resPath));
+    std::string wantDir = wantArc;
+    if (wantDir.ends_with(".arc")) {
+        wantDir.resize(wantDir.size() - 4);
+        wantDir.push_back('/');
+    }
+    ModArcOverlay result = ModArcOverlay::None;
+    std::lock_guard lk{g_cacheMutex};
+    for (const auto& f : g_modOverlayFiles) {
+        const std::string p = lower_path(f.dvdPath);
+        if (p == wantArc) {
+            return ModArcOverlay::Whole;
+        }
+        if (wantDir.ends_with('/') && p.starts_with(wantDir)) {
+            result = ModArcOverlay::Files;
+        }
+    }
+    return result;
+}
+
+void register_patched_hd_archive(std::string_view gcPath, void* arcBytes, size_t arcSize) {
+    if (g_contentPath.empty() || arcBytes == nullptr || arcSize == 0) return;
+    const std::string_view resPath = extractResPath(gcPath);
+    if (resPath.empty() || should_skip_hd_arc_mount(resPath) ||
+        mod_overlays_arc(resPath) != ModArcOverlay::Files)
+    {
+        return;
+    }
+    const auto hdPackPath = hd_pack_path_for_arc(resPath);
+    auto hdPack = load_pack_cached(hdPackPath);
+    if (hdPack == nullptr) return;
+    std::shared_ptr<const TphdPack> gcPack;
+    if (auto gcPackPath = fallback_path_for_arc(resPath, hdPackPath); !gcPackPath.empty()) {
+        gcPack = load_pack_cached(gcPackPath);
+    }
+    const std::string label = std::filesystem::path(std::string(resPath)).filename().string();
+    auto arcSpan = std::span{static_cast<uint8_t*>(arcBytes), arcSize};
+    {
+        std::lock_guard lk{g_cacheMutex};
+        register_hd_arc_range_locked(arcSpan.data(), arcSpan.size(), label);
+    }
+    auto hdFiles = parseRarcFiles(std::span<const u8>(arcSpan.data(), arcSpan.size()));
+    register_hd_textures_for_arc(arcSpan, hdFiles, *hdPack, gcPack.get(), label);
+}
+
 std::optional<std::vector<u8>*> try_load_hd_archive(std::string_view gcPath) {
     if (g_contentPath.empty()) return std::nullopt;
 
@@ -2142,21 +2191,11 @@ std::optional<std::vector<u8>*> try_load_hd_archive(std::string_view gcPath) {
 
     if (should_skip_hd_arc_mount(resPath)) return std::nullopt;
 
-    // Mod overlays win over Wii U archives (both whole-archive replacements and per-file patches).
-    {
-        const std::string wantArc = lower_path("/" + std::string(resPath));
-        std::string wantDir = wantArc;
-        if (wantDir.ends_with(".arc")) {
-            wantDir.resize(wantDir.size() - 4);
-            wantDir.push_back('/');
-        }
-        std::lock_guard lk{g_cacheMutex};
-        for (const auto& f : g_modOverlayFiles) {
-            const std::string p = lower_path(f.dvdPath);
-            if (p == wantArc || (!wantDir.empty() && p.starts_with(wantDir))) {
-                return std::nullopt;
-            }
-        }
+    // Mod overlays win over Wii U archives (whole-archive replacements and per-file patches): the
+    // archive the DVD layer loaded is kept (register_patched_hd_archive registers its HD textures
+    // when only files inside it are patched).
+    if (mod_overlays_arc(resPath) != ModArcOverlay::None) {
+        return std::nullopt;
     }
 
     std::filesystem::path hdArcPath = g_contentPath / std::string(resPath);

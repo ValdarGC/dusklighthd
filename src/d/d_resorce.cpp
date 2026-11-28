@@ -1059,6 +1059,8 @@ int dRes_control_c::setObjectRes(char const* i_arcName, void* i_archiveRes, u32 
                      i_arcName, (*hd)->size());
         i_archiveRes = const_cast<u8*>((*hd)->data());
         i_bufferSize = static_cast<u32>((*hd)->size());
+    } else {
+        dusk::tphd::register_patched_hd_archive(hdPath, i_archiveRes, i_bufferSize);
     }
 #endif
     JKRMemArchive* memArchive = JKR_NEW JKRMemArchive(i_archiveRes, i_bufferSize, JKRMEMBREAK_FLAG_UNKNOWN0);

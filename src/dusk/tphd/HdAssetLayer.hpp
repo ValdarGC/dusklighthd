@@ -23,6 +23,9 @@ void set_hd_content_path(std::filesystem::path contentPath);
 // are mounted from an already-loaded RARC rather than through the DVD layer.
 // Caller must not outlive the next setHdContentPath() call.
 std::optional<std::vector<u8>*> try_load_hd_archive(std::string_view gcPath);
+// A mod patched files inside this archive (so try_load_hd_archive kept the one the DVD layer
+// loaded): registers the HD textures of that buffer.
+void register_patched_hd_archive(std::string_view gcPath, void* arcBytes, size_t arcSize);
 
 // Called after JKRMemArchive has loaded an overlaid DVD archive into its final
 // heap address so HD texture replacements can be registered against the
