@@ -59,7 +59,9 @@ void ImGuiMenuTools::ShowTphdTextures() {
     }
     ImGui::EndDisabled();
     if (!tphd::hd_texture_export_mod().empty()) {
-        ImGui::TextWrapped("Edited files in this folder replace the HD textures while that mod is active.");
+        ImGui::TextWrapped("Copy the files you edit to texture_replacements/%s: they replace the HD "
+                           "textures while that mod is active.",
+                           tphd::hd_texture_export_mod().c_str());
     }
     const auto root = tphd::hd_texture_export_root();
     ImGui::TextWrapped("Exports the Wii U textures to:");

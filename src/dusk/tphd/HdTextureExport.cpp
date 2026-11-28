@@ -535,6 +535,38 @@ void export_thread(std::filesystem::path content, std::filesystem::path root, Hd
         ++s_progress.packsDone;
     }
 
+    // Folders left empty, or with only their index (every texture of the pack was already written
+    // elsewhere), are removed, deepest first so their parents can go too.
+    {
+        std::error_code ec;
+        std::vector<std::filesystem::path> dirs;
+        for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->is_directory(ec)) {
+                dirs.push_back(it->path());
+            }
+        }
+        std::sort(dirs.begin(), dirs.end(), [](const auto& a, const auto& b) {
+            return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
+        });
+        const auto isIndex = [](const std::filesystem::path& f) {
+            const std::string name = lower(borealis::io::fs_path_to_string(f.filename()));
+            return name == "index.txt" || name.ends_with(".index");
+        };
+        for (const auto& dir : dirs) {
+            bool removable = true;
+            for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+                if (it->is_directory(ec) || !isIndex(it->path())) {
+                    removable = false;
+                    break;
+                }
+            }
+            if (removable && !ec) {
+                std::filesystem::remove_all(dir, ec);
+            }
+            ec.clear();
+        }
+    }
+
     std::lock_guard lk{s_exportMutex};
     s_progress.running = false;
     s_progress.finished = true;
@@ -708,14 +740,10 @@ void set_hd_texture_export_mod(std::string_view modId) { s_exportMod = std::stri
 
 const std::string& hd_texture_export_mod() { return s_exportMod; }
 
-// Base game: texture_dumps/tphd. For a mod: texture_replacements/<mod id>, the folder that only
-// applies while that mod is active (texture_replacements::folder_priority), so edited files load
-// from where they were exported.
+// texture_dumps/tphd for the base game, texture_dumps/<mod id> for a mod. Edited files are loaded
+// from texture_replacements/<mod id> (only while that mod is active, folder_priority).
 std::filesystem::path hd_texture_export_root() {
-    if (s_exportMod.empty()) {
-        return ConfigPath / "texture_dumps" / "tphd";
-    }
-    return ConfigPath / "texture_replacements" / s_exportMod;
+    return ConfigPath / "texture_dumps" / (s_exportMod.empty() ? std::string("tphd") : s_exportMod);
 }
 
 void start_hd_texture_export(const HdTextureExportOptions& options) {
